@@ -62,10 +62,46 @@ try {
         ");
     } catch (Exception $e) {}
 
-    // Ensure uploads directory exists
+    try {
+        $conn->exec("
+            CREATE TABLE IF NOT EXISTS sent_emails (
+                id INT(11) NOT NULL AUTO_INCREMENT,
+                sent_by INT(11) NULL,
+                from_email VARCHAR(255) NOT NULL,
+                recipient TEXT NOT NULL,
+                subject VARCHAR(500) NOT NULL,
+                message_html MEDIUMTEXT NULL,
+                message_text MEDIUMTEXT NULL,
+                folder_path VARCHAR(100) NOT NULL,
+                pdf_file_path VARCHAR(500) NULL,
+                html_file_path VARCHAR(500) NULL,
+                eml_file_path VARCHAR(500) NULL,
+                file_size INT(11) NOT NULL DEFAULT 0,
+                attachment_name VARCHAR(255) NULL,
+                attachment_path VARCHAR(500) NULL,
+                attachment_size INT(11) NOT NULL DEFAULT 0,
+                status VARCHAR(50) NOT NULL DEFAULT 'sent',
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                KEY idx_sent_emails_folder (folder_path),
+                KEY idx_sent_emails_created (created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+        ");
+    } catch (Exception $e) {}
+
+    try {
+        $conn->exec("ALTER TABLE sent_emails ADD COLUMN pdf_file_path VARCHAR(500) NULL AFTER folder_path");
+    } catch (Exception $e) {}
+
+    // Ensure uploads directories exist
     $uploadDir = __DIR__ . '/../uploads/gov_ids';
     if (!file_exists($uploadDir)) {
         mkdir($uploadDir, 0777, true);
+    }
+
+    $sentEmailsDir = __DIR__ . '/../uploads/sent_emails';
+    if (!file_exists($sentEmailsDir)) {
+        mkdir($sentEmailsDir, 0777, true);
     }
 } catch(PDOException $exception) {
     header("Content-Type: application/json; charset=UTF-8");

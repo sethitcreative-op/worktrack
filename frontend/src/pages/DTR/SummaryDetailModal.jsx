@@ -60,11 +60,11 @@ const SummaryDetailModal = ({
   const formatHoursFallback = (hrs) => {
     if (formatHoursDuration) return formatHoursDuration(hrs);
     const val = parseFloat(hrs);
-    if (!val || isNaN(val) || val === 0) return '0hrs 0mins';
+    if (!val || isNaN(val) || val === 0) return '00:00';
     const totalMinutes = Math.round(val * 60);
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
-    return `${hours}hrs ${minutes}mins`;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
   };
 
   // Helper for human-readable date range label

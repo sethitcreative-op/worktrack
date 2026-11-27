@@ -28,16 +28,23 @@
 }
 
 .custom-week-picker-popup {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  z-index: 1000;
-  background-color: var(--card-bg, #ffffff);
-  border: 1px solid var(--glass-border, #e2e8f0);
+  position: fixed;
+  z-index: 10050;
+  background-color: #1e293b;
+  color: var(--text-main, #f8fafc);
+  border: 1px solid rgba(148, 163, 184, 0.25);
   border-radius: 12px;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.35), 0 8px 12px -6px rgba(0, 0, 0, 0.2);
   padding: 16px;
   width: 320px;
+  max-width: calc(100vw - 16px);
+}
+
+[data-theme="light"] .custom-week-picker-popup {
+  background-color: #ffffff;
+  color: #1e293b;
+  border-color: #e2e8f0;
+  box-shadow: 0 14px 32px -6px rgba(15, 23, 42, 0.16), 0 8px 12px -6px rgba(15, 23, 42, 0.08);
 }
 
 .custom-week-picker-header {
@@ -66,7 +73,7 @@
 }
 
 .nav-btn:hover {
-  background-color: rgba(0,0,0,0.05);
+  background-color: rgba(0, 0, 0, 0.05);
   color: var(--primary, #3b82f6);
 }
 

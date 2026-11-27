@@ -1,16 +1,20 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Mail, X, Send, Paperclip, Type, Bold, Italic, Underline, MessageCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Mail, X, Send, Paperclip, Type, Bold, Italic, Underline, CheckCircle2, AlertCircle, AlertTriangle, FolderOpen, ChevronDown, ChevronUp } from 'lucide-react';
 import axios from 'axios';
 import './FloatingEmail.css';
 import API_BASE from '../config/api';
 
 const FloatingEmail = () => {
+  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showFormatting, setShowFormatting] = useState(false);
   
   const fileInputRef = useRef(null);
   const editorRef = useRef(null);
+  const recipientGroupRef = useRef(null);
+  const recipientDismissedRef = useRef(false);
   
   const user = JSON.parse(localStorage.getItem('user')) || {};
   const defaultEmail = user.email || 'admin@gmail.com';
@@ -25,6 +29,20 @@ const FloatingEmail = () => {
   const [employees, setEmployees] = useState([]);
   const [showRecipientDropdown, setShowRecipientDropdown] = useState(false);
   const [roleFilter, setRoleFilter] = useState('all');
+  const [statusModal, setStatusModal] = useState({
+    isOpen: false,
+    type: 'success',
+    title: '',
+    message: ''
+  });
+
+  const openStatusModal = (type, title, message) => {
+    setStatusModal({ isOpen: true, type, title, message });
+  };
+
+  const closeStatusModal = () => {
+    setStatusModal(prev => ({ ...prev, isOpen: false }));
+  };
 
   useEffect(() => {
     const fetchEmployees = async () => {
@@ -64,24 +82,81 @@ const FloatingEmail = () => {
     fetchSenders();
   }, [defaultEmail]);
 
+  useEffect(() => {
+    if (!showRecipientDropdown) return;
+    const handleClickOutside = (e) => {
+      if (recipientGroupRef.current && !recipientGroupRef.current.contains(e.target)) {
+        recipientDismissedRef.current = false;
+        setShowRecipientDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showRecipientDropdown]);
+
   const toggleOpen = () => {
     setIsOpen(!isOpen);
   };
 
   const closeWindow = (e) => {
     e.stopPropagation();
+    recipientDismissedRef.current = false;
+    setShowRecipientDropdown(false);
     setIsOpen(false);
   };
 
   const handleInputChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
-    if (e.target.name === 'recipient') {
+    if (e.target.name === 'recipient' && !recipientDismissedRef.current) {
       setShowRecipientDropdown(true);
     }
   };
 
+  const minimizeRecipientDropdown = () => {
+    recipientDismissedRef.current = true;
+    setShowRecipientDropdown(false);
+  };
+
+  const toggleRecipientDropdown = () => {
+    if (showRecipientDropdown) {
+      minimizeRecipientDropdown();
+    } else {
+      recipientDismissedRef.current = false;
+      setShowRecipientDropdown(true);
+    }
+  };
+
+  const handleRecipientBlur = (e) => {
+    if (!recipientGroupRef.current?.contains(e.relatedTarget)) {
+      recipientDismissedRef.current = false;
+      setShowRecipientDropdown(false);
+    }
+  };
+
+  const handleRecipientKeyDown = (e) => {
+    if (e.key === 'Escape' || e.key === 'Enter') {
+      if (showRecipientDropdown) {
+        e.preventDefault();
+        minimizeRecipientDropdown();
+      }
+    }
+  };
+
   const selectRecipient = (email) => {
-    setFormData({ ...formData, recipient: email });
+    setFormData(prev => {
+      const raw = prev.recipient || '';
+      if (!raw.includes(',')) {
+        return { ...prev, recipient: email };
+      }
+      const parts = raw.split(',');
+      parts.pop();
+      const existing = parts.map(p => p.trim()).filter(Boolean);
+      if (!existing.some(e => e.toLowerCase() === email.toLowerCase())) {
+        existing.push(email);
+      }
+      return { ...prev, recipient: existing.join(', ') };
+    });
+    recipientDismissedRef.current = false;
     setShowRecipientDropdown(false);
     setRoleFilter('all'); // Reset filter on select
   };
@@ -112,7 +187,7 @@ const FloatingEmail = () => {
     if (file) {
       const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif'];
       if (!allowedTypes.includes(file.type)) {
-        alert("Only PDF and Images are allowed.");
+        openStatusModal('warning', 'Invalid File Type', 'Only PDF and image files (PNG, JPG, GIF) are allowed.');
         return;
       }
       setAttachment(file);
@@ -128,9 +203,10 @@ const FloatingEmail = () => {
 
   const sendEmail = async () => {
     const message = editorRef.current ? editorRef.current.innerHTML : '';
-    
-    if (!formData.recipient || !formData.subject || !message.trim()) {
-      alert("Please fill in all fields.");
+    const plainText = editorRef.current ? editorRef.current.textContent.trim() : '';
+
+    if (!formData.recipient.trim() || !formData.subject.trim() || !plainText) {
+      openStatusModal('warning', 'Missing Information', 'Please fill in the recipient, subject, and message before sending.');
       return;
     }
 
@@ -141,6 +217,9 @@ const FloatingEmail = () => {
     payload.append('recipient', formData.recipient);
     payload.append('subject', formData.subject);
     payload.append('message', message);
+    if (user?.id) {
+      payload.append('user_id', user.id);
+    }
     if (attachment) {
       payload.append('attachment', attachment);
     }
@@ -151,7 +230,9 @@ const FloatingEmail = () => {
       });
 
       if (response.data.status === 'success') {
-        alert("Email sent successfully!");
+        const sentTo = formData.recipient;
+        recipientDismissedRef.current = false;
+        setShowRecipientDropdown(false);
         setIsOpen(false);
         // Reset to first valid configured sender, NOT the logged-in user's raw email
         // (which may not be in the backend senderCredentials map)
@@ -159,12 +240,14 @@ const FloatingEmail = () => {
         setFormData({ from_email: resetSender, recipient: '', subject: '' });
         setAttachment(null);
         if (editorRef.current) editorRef.current.innerHTML = '';
+        window.dispatchEvent(new Event('sentEmailCreated'));
+        openStatusModal('success', 'Email Sent', `Your email to ${sentTo} was sent and saved to the Sent Email Directory.`);
       } else {
-        alert("Error: " + response.data.message);
+        openStatusModal('error', 'Failed to Send', response.data.message || 'Unable to send the email.');
       }
     } catch (error) {
       console.error(error);
-      alert("An error occurred while sending the email.");
+      openStatusModal('error', 'Sending Error', 'An error occurred while sending the email. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -181,6 +264,17 @@ const FloatingEmail = () => {
           <div className="email-header">
             <span className="email-title">New Message</span>
             <div className="email-actions">
+              <button
+                type="button"
+                className="email-action-btn"
+                title="Open Sent Email Directory"
+                onClick={() => {
+                  setIsOpen(false);
+                  navigate('/sent-emails');
+                }}
+              >
+                <FolderOpen size={16} />
+              </button>
               <button className="email-action-btn" onClick={closeWindow}>
                 <X size={16} />
               </button>
@@ -206,40 +300,73 @@ const FloatingEmail = () => {
                 )}
               </select>
             </div>
-            <div className="email-input-group recipient-group" style={{ position: 'relative' }}>
+            <div
+              className="email-input-group recipient-group"
+              ref={recipientGroupRef}
+              onBlur={handleRecipientBlur}
+              style={{ position: 'relative' }}
+            >
               <input 
                 type="text" 
                 name="recipient"
                 placeholder="To (Search name or email, use commas for multiple)" 
-                className="email-input"
+                className="email-input recipient-input"
                 value={formData.recipient}
                 onChange={handleInputChange}
-                onFocus={() => setShowRecipientDropdown(true)}
+                onFocus={() => {
+                  recipientDismissedRef.current = false;
+                  setShowRecipientDropdown(true);
+                }}
+                onKeyDown={handleRecipientKeyDown}
                 autoComplete="off"
               />
+              <button
+                type="button"
+                className="recipient-toggle-btn"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleRecipientDropdown}
+                title={showRecipientDropdown ? 'Minimize recipient list' : 'Show recipient list'}
+                aria-label={showRecipientDropdown ? 'Minimize recipient list' : 'Show recipient list'}
+                aria-expanded={showRecipientDropdown}
+              >
+                {showRecipientDropdown ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </button>
               {showRecipientDropdown && (
-                <div className="recipient-dropdown">
+                <div className="recipient-dropdown" onMouseDown={(e) => e.preventDefault()}>
                   <div className="quick-select-btns">
                     <button type="button" className={roleFilter === 'all' ? 'active-filter' : ''} onClick={() => handleRoleFilter('all')}>All Staff</button>
                     <button type="button" className={roleFilter === 'admin' ? 'active-filter' : ''} onClick={() => handleRoleFilter('admin')}>Admins</button>
                     <button type="button" className={roleFilter === 'agent' ? 'active-filter' : ''} onClick={() => handleRoleFilter('agent')}>Agents</button>
                   </div>
                   <div className="recipient-list">
-                    {employees.filter(emp => {
-                      if (!emp.email) return false;
-                      const matchesSearch = emp.full_name.toLowerCase().includes(formData.recipient.toLowerCase()) || 
-                                            emp.email.toLowerCase().includes(formData.recipient.toLowerCase());
-                      const matchesRole = roleFilter === 'all' || 
-                                          (roleFilter === 'admin' && emp.role === 'admin') || 
-                                          (roleFilter === 'agent' && emp.role === 'user');
-                      return matchesSearch && matchesRole;
-                    }).map(emp => (
-                      <div key={emp.id} className="recipient-item" onClick={() => selectRecipient(emp.email)}>
-                        <span className="recipient-name">{emp.full_name}</span>
-                        <span className="recipient-email">{emp.email}</span>
-                        <span className={`recipient-role ${emp.role}`}>{emp.role === 'admin' ? 'Admin' : 'Agent'}</span>
-                      </div>
-                    ))}
+                    {(() => {
+                      const searchTerm = (formData.recipient.split(',').pop() || '').trim().toLowerCase();
+                      const filteredEmployees = employees.filter(emp => {
+                        if (!emp.email) return false;
+                        const matchesSearch = !searchTerm ||
+                                              (emp.full_name || '').toLowerCase().includes(searchTerm) ||
+                                              emp.email.toLowerCase().includes(searchTerm);
+                        const matchesRole = roleFilter === 'all' || 
+                                            (roleFilter === 'admin' && emp.role === 'admin') || 
+                                            (roleFilter === 'agent' && emp.role === 'user');
+                        return matchesSearch && matchesRole;
+                      });
+                      if (filteredEmployees.length === 0) {
+                        return <div className="recipient-empty">No matching recipients</div>;
+                      }
+                      return filteredEmployees.map(emp => (
+                        <button
+                          type="button"
+                          key={emp.id}
+                          className="recipient-item"
+                          onClick={() => selectRecipient(emp.email)}
+                        >
+                          <span className="recipient-name">{emp.full_name}</span>
+                          <span className="recipient-email">{emp.email}</span>
+                          <span className={`recipient-role ${emp.role}`}>{emp.role === 'admin' ? 'Admin' : 'Agent'}</span>
+                        </button>
+                      ));
+                    })()}
                   </div>
                 </div>
               )}
@@ -314,6 +441,48 @@ const FloatingEmail = () => {
         <button className="floating-email-btn compose-btn" onClick={toggleOpen} aria-label="Compose Email">
           <Mail size={28} className="compose-icon" />
         </button>
+      )}
+
+      {statusModal.isOpen && (
+        <div
+          className="email-status-modal-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeStatusModal();
+          }}
+        >
+          <div className="email-status-modal" role="dialog" aria-modal="true" aria-labelledby="email-status-title">
+            <button
+              type="button"
+              className="email-status-close"
+              onClick={closeStatusModal}
+              aria-label="Close modal"
+            >
+              <X size={18} />
+            </button>
+
+            <div className={`email-status-icon email-status-icon--${statusModal.type}`}>
+              {statusModal.type === 'success' && <CheckCircle2 size={30} strokeWidth={2.2} />}
+              {statusModal.type === 'error' && <AlertCircle size={30} strokeWidth={2.2} />}
+              {statusModal.type === 'warning' && <AlertTriangle size={30} strokeWidth={2.2} />}
+            </div>
+
+            <h3 id="email-status-title" className="email-status-title">
+              {statusModal.title}
+            </h3>
+            <p className="email-status-message">
+              {statusModal.message}
+            </p>
+
+            <button
+              type="button"
+              className={`email-status-btn email-status-btn--${statusModal.type}`}
+              onClick={closeStatusModal}
+              autoFocus
+            >
+              OK
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -16,6 +16,8 @@ import LeaveTracker from './pages/Leaves/LeaveTracker';
 import LeaveManagement from './pages/Leaves/LeaveManagement';
 import ChatPage from './pages/Chat/ChatPage';
 import RecycleBinPage from './pages/Calendar/RecycleBinPage';
+import SentEmailsPage from './pages/SentEmails/SentEmailsPage';
+import DtrDashboardPage from './pages/Dashboard/DtrDashboardPage';
 import { NotificationProvider } from './context/NotificationContext';
 import { ThemeProvider } from './context/ThemeContext';
 
@@ -43,7 +45,7 @@ const ProtectedRoute = ({ children }) => {
   useEffect(() => {
     const authStatus = checkAuth();
     setIsAuthenticated(authStatus);
-    
+
     // Periodically check if the token has expired while idle (every 1 minute)
     const interval = setInterval(() => {
       const currentAuth = checkAuth();
@@ -51,7 +53,7 @@ const ProtectedRoute = ({ children }) => {
         setIsAuthenticated(false);
       }
     }, 60000);
-    
+
     return () => clearInterval(interval);
   }, [location.pathname]);
 
@@ -93,6 +95,7 @@ function App() {
             {/* Protected Routes */}
             <Route path="/" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
               <Route index element={<IndexRedirect />} />
+              <Route path="dashboard" element={<DtrDashboardPage />} />
               <Route path="dtr" element={<DtrPage />} />
               <Route path="fixed-dtr" element={<FixedDtrPage />} />
               <Route path="admin-dtr" element={<AdminDtrPage />} />
@@ -107,6 +110,7 @@ function App() {
               <Route path="leave-management" element={<LeaveManagement />} />
               <Route path="chat" element={<ChatPage />} />
               <Route path="recycle-bin" element={<RecycleBinPage />} />
+              <Route path="sent-emails" element={<SentEmailsPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

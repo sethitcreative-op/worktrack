@@ -185,15 +185,15 @@ const DtrPage = () => {
   };
 
 
-  // Helper: format decimal hours (e.g. 8.5) to "Xhrs Ymins"
+  // Helper: format decimal hours (e.g. 8.5) to "HH:MM"
   const formatHoursDuration = (decimalHours) => {
     const val = parseFloat(decimalHours);
-    if (!val || isNaN(val) || val === 0) return '0hrs 0mins';
+    if (!val || isNaN(val) || val === 0) return '00:00';
     const totalMinutes = Math.round(val * 60);
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
 
-    return `${hours}hrs ${minutes}mins`;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
   };
 
   // Advanced Export State (Admin Only)
@@ -348,7 +348,7 @@ const DtrPage = () => {
       const res = await axios.get(url);
       let data = res.data;
       if (typeof data === 'string') {
-        try { data = JSON.parse(data); } catch (e) {}
+        try { data = JSON.parse(data); } catch (e) { }
       }
       if (data?.status === 'success' && Array.isArray(data.data)) {
         setRecords(data.data);
@@ -795,8 +795,9 @@ const DtrPage = () => {
       columnStyles: { 0: { halign: 'left' } }
     });
 
-    doc.save(`Attendance_Record_${exportUser.full_name}_${dtrFilterValue}.pdf`);
-    logSystemAction('DOWNLOAD_ATTENDANCE', `User/Admin downloaded Attendance Record PDF for ${exportUser.full_name}.`);
+    const exportName = (exportUser.full_name || '').trim();
+    doc.save(`Attendance_Record_${exportName}_${dtrFilterValue}.pdf`);
+    logSystemAction('DOWNLOAD_ATTENDANCE', `User/Admin downloaded Attendance Record PDF for ${exportName}.`);
   };
 
   const exportPDF = (customStart = startDate, customEnd = endDate, exportType = 'custom', usersToExport = customExportUsers, category = 'Timed') => {
@@ -1179,11 +1180,9 @@ const DtrPage = () => {
           </div>
 
           {!isAdmin && (
-            <div style={{ marginLeft: 'auto' }}>
-              <button className="btn btn-outline-primary" onClick={handleEmployeePdfExport} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', padding: '6px 12px', background: 'transparent', color: 'var(--primary)', border: '1px solid var(--primary)', borderRadius: '6px', cursor: 'pointer' }}>
-                <Download size={16} /> Download PDF
-              </button>
-            </div>
+            <button type="button" className="toolbar-download-btn" onClick={() => handleEmployeePdfExport()}>
+              <Download size={15} /> Download PDF
+            </button>
           )}
         </div>
 
@@ -1353,9 +1352,19 @@ const DtrPage = () => {
                 <div className="premium-employee-card">
                   <div className="employee-card-header">
                     <div className="employee-card-profile">
+                      <div className="employee-avatar">
+                        {(displayUser.full_name || 'U')
+                          .trim()
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map(part => part[0]?.toUpperCase())
+                          .join('')}
+                      </div>
                       <div className="employee-info-main">
                         <h2 className="employee-name">{displayUser.full_name || 'N/A'}</h2>
-                        <span className="employee-role">{displayUser.email || 'N/A'}</span>
+                        <span className="employee-role">
+                          {displayUser.email || (displayUser.username ? `@${displayUser.username}` : `${displayUser.employee_type || 'Timed'} Employee`)}
+                        </span>
                       </div>
                     </div>
                     <div className="employee-id-badge">
@@ -1408,17 +1417,7 @@ const DtrPage = () => {
             <div className="dtr-table-section" style={{ marginTop: '24px' }}>
               <div className="dtr-table-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>ATTENDANCE RECORD</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <button
-                    type="button"
-                    className="dtr-download-btn"
-                    onClick={() => handleEmployeePdfExport(displayUser || user)}
-                    title="Download Attendance Record PDF"
-                  >
-                    <Download size={16} />
-                  </button>
-                  <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>ID: {displayUser?.employee_id || displayUser?.id || user.id}</span>
-                </div>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>ID: {displayUser?.employee_id || displayUser?.id || user.id}</span>
               </div>
               <div className="table-responsive">
                 <table className="dtr-monthly-table">

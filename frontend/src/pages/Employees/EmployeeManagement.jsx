@@ -1,158 +1,262 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import axios from 'axios';
 import {
-  Users, UserPlus, Trash2, Edit2, X, Calendar, Clock, DollarSign,
-  Briefcase, Search, Download, CheckCircle, ChevronDown, Building, FileText, User, Eye, EyeOff, LayoutGrid, List, Crown
+  Users,
+  UserPlus,
+  Trash2,
+  Edit2,
+  X,
+  Clock,
+  DollarSign,
+  Briefcase,
+  Search,
+  Download,
+  CheckCircle,
+  ChevronDown,
+  FileText,
+  User,
+  Eye,
+  EyeOff,
+  LayoutGrid,
+  List,
+  Crown,
+  Mail,
+  Phone,
+  ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
 import './EmployeeManagement.css';
 import API_BASE from '../../config/api';
 import { useNotification } from '../../context/NotificationContext';
 
+const INITIAL_FORM = {
+  username: '',
+  password: '',
+  full_name: '',
+  hourly_rate: '',
+  weekly_rate: '',
+  role: 'user',
+  email: '',
+  phone_code: '+1',
+  phone_number: '',
+  address: '',
+  id_number: '',
+  sex: '',
+  is_active: 1,
+  leave_credits: 0,
+  employee_type: 'Timed',
+};
+
+const formatTime12h = (val) => {
+  if (!val) return '—';
+  const str = String(val).trim();
+  if (!str || str.includes('1900-01-01') || str.includes('0000-00-00')) return '—';
+  const timePart = str.includes(' ') ? str.split(' ')[1] : str;
+  if (!timePart || !timePart.includes(':')) return '—';
+  const [hStr, mStr] = timePart.split(':');
+  const h = parseInt(hStr, 10);
+  if (Number.isNaN(h)) return '—';
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 || 12;
+  return `${h12}:${mStr} ${period}`;
+};
+
+const formatDateShort = (val) => {
+  if (!val) return '—';
+  const str = String(val).slice(0, 10);
+  const [y, m, d] = str.split('-').map(Number);
+  if (!y || !m || !d) return str;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+};
+
+const isEmployeeOnline = (lastActive) => {
+  if (!lastActive) return false;
+  const dt = new Date(String(lastActive).replace(' ', 'T'));
+  if (Number.isNaN(dt.getTime())) return false;
+  const diffMins = (Date.now() - dt.getTime()) / 60000;
+  return diffMins >= -5 && diffMins <= 10;
+};
+
+const getAvatarGradient = (name = '') => {
+  const gradients = [
+    'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
+    'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+    'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
+    'linear-gradient(135deg, #ec4899 0%, #db2777 100%)',
+    'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+    'linear-gradient(135deg, #06b6d4 0%, #0891b2 100%)',
+  ];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  return gradients[Math.abs(hash) % gradients.length];
+};
+
 const EmployeeManagement = () => {
   const { addNotification } = useNotification();
   const [employees, setEmployees] = useState([]);
-  const [filteredEmployees, setFilteredEmployees] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeModalTab, setActiveModalTab] = useState('profile');
   const [formError, setFormError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [viewMode, setViewMode] = useState('table'); // 'table' or 'card'
+  const [viewMode, setViewMode] = useState('table'); // 'table' | 'card'
+  const [brokenAvatars, setBrokenAvatars] = useState({});
 
   // Employee Details View State
   const [selectedEmployeeForView, setSelectedEmployeeForView] = useState(null);
   const [employeeDtrRecords, setEmployeeDtrRecords] = useState([]);
-  const [employeeSchedules, setEmployeeSchedules] = useState([]);
   const [employeeGovIds, setEmployeeGovIds] = useState([]);
   const [govIdForm, setGovIdForm] = useState({ id_type: '', id_number: '', file: null });
   const [govIdUploading, setGovIdUploading] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('profile'); // 'profile', 'government', 'dtr', 'schedules'
+  const [activeTab, setActiveTab] = useState('profile'); // 'profile' | 'government' | 'dtr'
 
-  const user = JSON.parse(localStorage.getItem('user'));
+  // Form State
+  const [formData, setFormData] = useState(INITIAL_FORM);
+  const [profilePictureFile, setProfilePictureFile] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
+  const [govIdFile, setGovIdFile] = useState(null);
+
+  const user = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user'));
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const fetchEmployees = useCallback(async () => {
+    try {
+      const res = await axios.get(`${API_BASE}/employees.php?action=list`);
+      let data = res.data;
+      if (typeof data === 'string') {
+        try {
+          data = JSON.parse(data);
+        } catch {
+          data = null;
+        }
+      }
+      if (data?.status === 'success' && Array.isArray(data.data)) {
+        setEmployees(data.data);
+        setBrokenAvatars({});
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
 
   useEffect(() => {
     if (user?.role === 'admin') {
       fetchEmployees();
     }
-  }, []);
-
-  const fetchEmployees = async () => {
-    try {
-      const res = await axios.get(`${API_BASE}/employees.php?action=list`);
-      let data = res.data;
-      if (typeof data === 'string') {
-        try { data = JSON.parse(data); } catch (e) {}
-      }
-      if (data?.status === 'success' && Array.isArray(data.data)) {
-        setEmployees(data.data);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
+  }, [user?.role, fetchEmployees]);
 
   useEffect(() => {
     if (selectedEmployeeForView && activeTab === 'government') {
-      axios.get(`${API_BASE}/government_ids.php?user_id=${selectedEmployeeForView.id}`)
-        .then(res => {
+      axios
+        .get(`${API_BASE}/government_ids.php?user_id=${selectedEmployeeForView.id}`)
+        .then((res) => {
           if (res.data.status === 'success') {
             setEmployeeGovIds(res.data.data);
           }
         })
-        .catch(err => console.error("Error fetching government IDs", err));
+        .catch((err) => console.error('Error fetching government IDs', err));
     }
   }, [selectedEmployeeForView, activeTab]);
 
   const handleGovIdUpload = async (e) => {
     e.preventDefault();
     if (!govIdForm.id_type || !govIdForm.id_number || !govIdForm.file || !selectedEmployeeForView) {
-      addNotification({ type: 'warning', message: 'Please fill all fields and select a picture.' });
+      addNotification({ type: 'warning', message: 'Please fill all fields and select a file.' });
       return;
     }
     setGovIdUploading(true);
-    const formData = new FormData();
-    formData.append('user_id', selectedEmployeeForView.id);
-    formData.append('id_type', govIdForm.id_type);
-    formData.append('id_number', govIdForm.id_number);
-    formData.append('file', govIdForm.file);
+    const fd = new FormData();
+    fd.append('user_id', selectedEmployeeForView.id);
+    fd.append('id_type', govIdForm.id_type);
+    fd.append('id_number', govIdForm.id_number);
+    fd.append('file', govIdForm.file);
 
     try {
-      const res = await axios.post(`${API_BASE}/government_ids.php`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+      const res = await axios.post(`${API_BASE}/government_ids.php`, fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       });
       if (res.data.status === 'success') {
         addNotification({ type: 'success', message: 'Government ID uploaded successfully!' });
         setGovIdForm({ id_type: '', id_number: '', file: null });
-        // Refresh list
-        const fetchRes = await axios.get(`${API_BASE}/government_ids.php?user_id=${selectedEmployeeForView.id}`);
+        const fetchRes = await axios.get(
+          `${API_BASE}/government_ids.php?user_id=${selectedEmployeeForView.id}`
+        );
         if (fetchRes.data.status === 'success') {
           setEmployeeGovIds(fetchRes.data.data);
         }
       } else {
         addNotification({ type: 'error', message: res.data.message });
       }
-    } catch (err) {
+    } catch {
       addNotification({ type: 'error', message: 'Failed to upload Government ID.' });
     }
     setGovIdUploading(false);
   };
-  
+
   const handleDeleteGovId = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this Government ID?")) return;
+    if (!window.confirm('Are you sure you want to delete this Government ID?')) return;
     try {
       const res = await axios.delete(`${API_BASE}/government_ids.php?id=${id}`);
       if (res.data.status === 'success') {
         addNotification({ type: 'success', message: 'Government ID deleted.' });
-        setEmployeeGovIds(prev => prev.filter(gid => gid.id !== id));
+        setEmployeeGovIds((prev) => prev.filter((gid) => gid.id !== id));
       } else {
         addNotification({ type: 'error', message: res.data.message });
       }
-    } catch (err) {
+    } catch {
       addNotification({ type: 'error', message: 'Failed to delete ID.' });
     }
   };
 
-  useEffect(() => {
-    let result = employees;
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase().trim();
-      if (query.length >= 2) {
-        result = result.filter(emp =>
-          (emp.full_name && emp.full_name.toLowerCase().includes(query)) ||
-          (emp.username && emp.username.toLowerCase().includes(query))
-        );
+  const filteredEmployees = useMemo(() => {
+    const query = searchQuery.toLowerCase().trim();
+    return employees.filter((emp) => {
+      if (query) {
+        const empCode = `emp-${String(emp.id).padStart(4, '0')}`;
+        const matchesQuery =
+          (emp.full_name || '').toLowerCase().includes(query) ||
+          (emp.username || '').toLowerCase().includes(query) ||
+          (emp.email || '').toLowerCase().includes(query) ||
+          empCode.includes(query);
+        if (!matchesQuery) return false;
       }
-    }
-    if (roleFilter !== 'all') {
-      result = result.filter(emp => emp.role === roleFilter);
-    }
-    setFilteredEmployees(result);
-  }, [employees, searchQuery, roleFilter]);
+      if (roleFilter !== 'all' && emp.role !== roleFilter) return false;
+      const empType = (emp.employee_type || '').toLowerCase() === 'fixed' ? 'Fixed' : 'Timed';
+      if (typeFilter !== 'all' && empType !== typeFilter) return false;
+      const isActive = parseInt(emp.is_active ?? 1, 10) !== 0;
+      if (statusFilter === 'active' && !isActive) return false;
+      if (statusFilter === 'inactive' && isActive) return false;
+      return true;
+    });
+  }, [employees, searchQuery, roleFilter, typeFilter, statusFilter]);
 
-  const [formData, setFormData] = useState({
-    username: '',
-    password: '',
-    full_name: '',
-    hourly_rate: '',
-    weekly_rate: '',
-    role: 'user',
-    email: '',
-    phone_code: '+1',
-    phone_number: '',
-    address: '',
-    id_number: '',
-    sex: '',
-    is_active: 1,
-    leave_credits: 0,
-    employee_type: 'Timed'
-  });
-  const [profilePictureFile, setProfilePictureFile] = useState(null);
-  const [previewImage, setPreviewImage] = useState(null);
-  const [govIdFile, setGovIdFile] = useState(null);
+  const stats = useMemo(() => {
+    const total = employees.length;
+    const active = employees.filter((e) => parseInt(e.is_active ?? 1, 10) !== 0).length;
+    const online = employees.filter((e) => isEmployeeOnline(e.last_active)).length;
+    const fixed = employees.filter((e) => (e.employee_type || '').toLowerCase() === 'fixed').length;
+    const timed = total - fixed;
+    const admins = employees.filter((e) => e.role === 'admin').length;
+    return { total, active, inactive: total - active, online, timed, fixed, admins, staff: total - admins };
+  }, [employees]);
 
   const handleImageChange = (e) => {
     const file = e.target.files[0];
@@ -182,7 +286,13 @@ const EmployeeManagement = () => {
     setFormError('');
     setLoading(true);
 
-    if (!formData.full_name || !formData.username || !formData.sex || !formData.role || (!editingId && !formData.password)) {
+    if (
+      !formData.full_name ||
+      !formData.username ||
+      !formData.sex ||
+      !formData.role ||
+      (!editingId && !formData.password)
+    ) {
       setFormError('Please fill out all required fields (Name, Username, Sex, Password).');
       setLoading(false);
       return;
@@ -193,8 +303,8 @@ const EmployeeManagement = () => {
       const data = new FormData();
       data.append('username', formData.username);
       data.append('full_name', formData.full_name);
-      data.append('hourly_rate', isFixed ? '0' : (formData.hourly_rate || '0'));
-      data.append('weekly_rate', isFixed ? (formData.weekly_rate || '0') : '0');
+      data.append('hourly_rate', isFixed ? '0' : formData.hourly_rate || '0');
+      data.append('weekly_rate', isFixed ? formData.weekly_rate || '0' : '0');
       data.append('ot_rate', '0');
       data.append('role', formData.role);
       data.append('email', formData.email || '');
@@ -202,26 +312,13 @@ const EmployeeManagement = () => {
       data.append('phone', fullPhone);
       data.append('address', formData.address || '');
       data.append('id_number', formData.id_number || '');
-      if (formData.sex) {
-        data.append('sex', formData.sex);
-      }
-      
+      if (formData.sex) data.append('sex', formData.sex);
       data.append('is_active', formData.is_active !== undefined ? formData.is_active : 1);
       data.append('leave_credits', formData.leave_credits || 0);
       data.append('employee_type', isFixed ? 'Fixed' : 'Timed');
-
-      if (formData.password) {
-        data.append('password', formData.password);
-      }
-
-      if (profilePictureFile) {
-        data.append('profile_picture', profilePictureFile);
-      }
-
-      if (govIdFile) {
-        data.append('gov_id_file', govIdFile);
-      }
-
+      if (formData.password) data.append('password', formData.password);
+      if (profilePictureFile) data.append('profile_picture', profilePictureFile);
+      if (govIdFile) data.append('gov_id_file', govIdFile);
       if (editingId) {
         data.append('id', editingId);
         data.append('_method', 'PUT');
@@ -230,18 +327,18 @@ const EmployeeManagement = () => {
       const res = await axios.post(`${API_BASE}/employees.php`, data);
 
       if (res.data.status === 'success') {
-        const savedHourlyRate = isFixed ? '0.00' : (formData.hourly_rate || '0.00');
-        const savedWeeklyRate = isFixed ? (formData.weekly_rate || '0.00') : '0.00';
+        const savedHourlyRate = isFixed ? '0.00' : formData.hourly_rate || '0.00';
+        const savedWeeklyRate = isFixed ? formData.weekly_rate || '0.00' : '0.00';
         const savedType = isFixed ? 'Fixed' : 'Timed';
 
         if (editingId) {
-          if (editingId == user.id) {
-            const updatedUser = { 
-              ...user, 
-              ...formData, 
+          if (String(editingId) === String(user.id)) {
+            const updatedUser = {
+              ...user,
+              ...formData,
               hourly_rate: savedHourlyRate,
               weekly_rate: savedWeeklyRate,
-              employee_type: savedType 
+              employee_type: savedType,
             };
             if (res.data.profile_picture) {
               updatedUser.profile_picture = res.data.profile_picture;
@@ -250,25 +347,28 @@ const EmployeeManagement = () => {
             window.dispatchEvent(new Event('userUpdated'));
           }
 
-          if (selectedEmployeeForView && selectedEmployeeForView.id == editingId) {
-            setSelectedEmployeeForView(prev => ({
+          if (selectedEmployeeForView && String(selectedEmployeeForView.id) === String(editingId)) {
+            setSelectedEmployeeForView((prev) => ({
               ...prev,
               ...formData,
               hourly_rate: savedHourlyRate,
               weekly_rate: savedWeeklyRate,
-              employee_type: savedType
+              employee_type: savedType,
             }));
           }
         }
 
-        setFormData({ username: '', password: '', full_name: '', hourly_rate: '', weekly_rate: '', role: 'user', email: '', phone_code: '+1', phone_number: '', address: '', id_number: '', sex: '', is_active: 1, leave_credits: 0, employee_type: 'Timed' });
+        setFormData(INITIAL_FORM);
         setProfilePictureFile(null);
         setPreviewImage(null);
         setGovIdFile(null);
         setEditingId(null);
         setIsModalOpen(false);
         fetchEmployees();
-        addNotification({ type: 'success', message: editingId ? 'Employee updated successfully' : 'Employee created successfully' });
+        addNotification({
+          type: 'success',
+          message: editingId ? 'Employee updated successfully' : 'Employee created successfully',
+        });
       } else {
         setFormError(res.data.message || 'An error occurred during save.');
       }
@@ -300,8 +400,18 @@ const EmployeeManagement = () => {
       username: emp.username || '',
       password: '',
       full_name: emp.full_name || '',
-      hourly_rate: emp.hourly_rate !== undefined && emp.hourly_rate !== null ? (parseFloat(emp.hourly_rate) === 0 ? '' : emp.hourly_rate) : '',
-      weekly_rate: emp.weekly_rate !== undefined && emp.weekly_rate !== null ? (parseFloat(emp.weekly_rate) === 0 ? '' : emp.weekly_rate) : '',
+      hourly_rate:
+        emp.hourly_rate !== undefined && emp.hourly_rate !== null
+          ? parseFloat(emp.hourly_rate) === 0
+            ? ''
+            : emp.hourly_rate
+          : '',
+      weekly_rate:
+        emp.weekly_rate !== undefined && emp.weekly_rate !== null
+          ? parseFloat(emp.weekly_rate) === 0
+            ? ''
+            : emp.weekly_rate
+          : '',
       role: emp.role || 'user',
       email: emp.email || '',
       phone_code: pCode,
@@ -309,9 +419,9 @@ const EmployeeManagement = () => {
       address: emp.address || '',
       id_number: emp.id_number || '',
       sex: emp.sex || '',
-      is_active: emp.is_active !== undefined ? parseInt(emp.is_active) : 1,
-      leave_credits: emp.leave_credits !== undefined ? parseInt(emp.leave_credits) : 0,
-      employee_type: isFixed ? 'Fixed' : 'Timed'
+      is_active: emp.is_active !== undefined ? parseInt(emp.is_active, 10) : 1,
+      leave_credits: emp.leave_credits !== undefined ? parseInt(emp.leave_credits, 10) : 0,
+      employee_type: isFixed ? 'Fixed' : 'Timed',
     });
     setProfilePictureFile(null);
     setPreviewImage(emp.profile_picture || null);
@@ -323,7 +433,7 @@ const EmployeeManagement = () => {
   const toggleForm = () => {
     setFormError('');
     if (editingId) {
-      setFormData({ username: '', password: '', full_name: '', hourly_rate: '', weekly_rate: '', role: 'user', email: '', phone_code: '+1', phone_number: '', address: '', id_number: '', sex: '', is_active: 1, leave_credits: 0, employee_type: 'Timed' });
+      setFormData(INITIAL_FORM);
       setEditingId(null);
     }
     setPreviewImage(null);
@@ -338,7 +448,7 @@ const EmployeeManagement = () => {
     setShowPassword(false);
     setIsModalOpen(false);
     setTimeout(() => {
-      setFormData({ username: '', password: '', full_name: '', hourly_rate: '', weekly_rate: '', role: 'user', email: '', phone_code: '+1', phone_number: '', address: '', id_number: '', sex: '', is_active: 1, leave_credits: 0, employee_type: 'Timed' });
+      setFormData(INITIAL_FORM);
       setProfilePictureFile(null);
       setPreviewImage(null);
       setEditingId(null);
@@ -346,12 +456,14 @@ const EmployeeManagement = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this employee?")) return;
+    if (!window.confirm('Are you sure you want to delete this employee?')) return;
     try {
       await axios.delete(`${API_BASE}/employees.php?id=${id}`);
       fetchEmployees();
+      addNotification({ type: 'success', message: 'Employee deleted.' });
     } catch (err) {
       console.error(err);
+      addNotification({ type: 'error', message: 'Failed to delete employee.' });
     }
   };
 
@@ -364,13 +476,6 @@ const EmployeeManagement = () => {
       if (dtrRes.data.status === 'success') {
         setEmployeeDtrRecords(dtrRes.data.data);
       }
-
-      const schedRes = await axios.get(`${API_BASE}/calendar.php?role=admin`);
-      if (schedRes.data.status === 'success') {
-        const allEvents = schedRes.data.data;
-        const userEvents = allEvents.filter(e => e.user_id == emp.id);
-        setEmployeeSchedules(userEvents);
-      }
     } catch (err) {
       console.error(err);
     }
@@ -382,7 +487,6 @@ const EmployeeManagement = () => {
     setGovIdForm({ id_type: '', id_number: '', file: null });
     setTimeout(() => {
       setEmployeeDtrRecords([]);
-      setEmployeeSchedules([]);
       setEmployeeGovIds([]);
     }, 300);
   };
@@ -396,7 +500,7 @@ const EmployeeManagement = () => {
     const headers = ['Employee ID', 'Full Name', 'Username', 'Role', 'Type', 'Email', 'Phone', 'Address', 'Rate'];
     const csvRows = [headers.join(',')];
 
-    filteredEmployees.forEach(emp => {
+    filteredEmployees.forEach((emp) => {
       const row = [
         `EMP-${String(emp.id).padStart(4, '0')}`,
         `"${(emp.full_name || '').replace(/"/g, '""')}"`,
@@ -406,7 +510,7 @@ const EmployeeManagement = () => {
         `"${(emp.email || '').replace(/"/g, '""')}"`,
         `"${(emp.phone || '').replace(/"/g, '""')}"`,
         `"${(emp.address || '').replace(/"/g, '""')}"`,
-        `${(emp.employee_type || '').toLowerCase() === 'fixed' ? (emp.weekly_rate || 0) : (emp.hourly_rate || 0)}`
+        `${(emp.employee_type || '').toLowerCase() === 'fixed' ? emp.weekly_rate || 0 : emp.hourly_rate || 0}`,
       ];
       csvRows.push(row.join(','));
     });
@@ -432,14 +536,13 @@ const EmployeeManagement = () => {
     );
   }
 
-  // Helper to get initials
   const getInitials = (name) => {
     if (!name) return 'U';
-    const parts = name.split(' ');
+    const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) {
       return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
     }
-    return name.substring(0, 2).toUpperCase();
+    return name.trim().substring(0, 2).toUpperCase();
   };
 
   const renderProfilePicture = (pic) => {
@@ -449,115 +552,506 @@ const EmployeeManagement = () => {
     return `${API_BASE.replace('/api', '')}/${pic}`;
   };
 
-  return (
-    <div className="page-container mgmt-container">
-      <div className="mgmt-header-section">
-        <h1 className="mgmt-title">Management</h1>
-        <p className="mgmt-subtitle">Manage users, departments, and view team performance reports.</p>
-      </div>
+  const formatRate = (emp) => {
+    const isFixed = (emp.employee_type || '').toLowerCase() === 'fixed';
+    const val = isFixed ? parseFloat(emp.weekly_rate) : parseFloat(emp.hourly_rate);
+    if (!val || Number.isNaN(val) || val === 0) return '—';
+    return isFixed ? `$${val.toFixed(2)}/wk` : `$${val.toFixed(2)}/hr`;
+  };
 
-      <div className="mgmt-toolbar glass">
+  const renderAvatar = (emp, sizeClass = 'user-avatar') => {
+    const name = (emp.full_name || emp.username || 'User').trim();
+    const imgUrl = renderProfilePicture(emp.profile_picture);
+    const showImg = Boolean(imgUrl) && !brokenAvatars[emp.id];
+    const online = isEmployeeOnline(emp.last_active);
+
+    return (
+      <div className="mgmt-avatar-wrap">
+        <div className={sizeClass} style={{ background: showImg ? 'none' : getAvatarGradient(name) }}>
+          {showImg ? (
+            <img
+              src={imgUrl}
+              alt={name}
+              className="user-avatar-img"
+              onError={() => setBrokenAvatars((prev) => ({ ...prev, [emp.id]: true }))}
+            />
+          ) : (
+            <span>{getInitials(name)}</span>
+          )}
+        </div>
+        <span
+          className={`mgmt-presence-dot ${online ? 'online' : 'offline'}`}
+          title={online ? 'Online recently' : 'Offline'}
+        />
+      </div>
+    );
+  };
+
+  const hasActiveFilters =
+    searchQuery.trim() !== '' || roleFilter !== 'all' || typeFilter !== 'all' || statusFilter !== 'all';
+
+  return (
+    <div className="page-container mgmt-container fade-in">
+      {/* Header Banner */}
+      <section className="mgmt-hero-card">
+        <div className="mgmt-hero-text">
+          <div className="mgmt-eyebrow">
+            <Users size={14} /> Workforce Directory
+          </div>
+          <h1 className="mgmt-title">Employee Management</h1>
+          <p className="mgmt-subtitle">
+            Manage team accounts, pay structures, leave allocations, and government ID records.
+          </p>
+        </div>
+
+        <div className="mgmt-hero-actions">
+          <button type="button" className="btn btn-outline mgmt-btn export-btn" onClick={handleExport}>
+            <Download size={16} /> Export CSV
+          </button>
+          <button type="button" className="btn btn-primary mgmt-btn" onClick={toggleForm}>
+            <UserPlus size={16} /> New User
+          </button>
+        </div>
+      </section>
+
+      {/* KPI Summary Strip */}
+      <section className="mgmt-kpi-grid">
+        <article className="mgmt-kpi-card">
+          <div className="mgmt-kpi-top">
+            <span>Total Accounts</span>
+            <span className="mgmt-kpi-icon tone-blue">
+              <Users size={15} />
+            </span>
+          </div>
+          <strong className="mgmt-kpi-value">{stats.total}</strong>
+          <span className="mgmt-kpi-meta">
+            {stats.staff} employees · {stats.admins} admins
+          </span>
+        </article>
+
+        <article className="mgmt-kpi-card">
+          <div className="mgmt-kpi-top">
+            <span>Active Status</span>
+            <span className="mgmt-kpi-icon tone-emerald">
+              <UserCheck size={15} />
+            </span>
+          </div>
+          <strong className="mgmt-kpi-value">{stats.active}</strong>
+          <span className="mgmt-kpi-meta">
+            {stats.online} online recently · {stats.inactive} deactivated
+          </span>
+        </article>
+
+        <article className="mgmt-kpi-card">
+          <div className="mgmt-kpi-top">
+            <span>Timed (Hourly)</span>
+            <span className="mgmt-kpi-icon tone-cyan">
+              <Clock size={15} />
+            </span>
+          </div>
+          <strong className="mgmt-kpi-value">{stats.timed}</strong>
+          <span className="mgmt-kpi-meta">Hourly attendance tracking</span>
+        </article>
+
+        <article className="mgmt-kpi-card">
+          <div className="mgmt-kpi-top">
+            <span>Fixed (Weekly)</span>
+            <span className="mgmt-kpi-icon tone-violet">
+              <ShieldCheck size={15} />
+            </span>
+          </div>
+          <strong className="mgmt-kpi-value">{stats.fixed}</strong>
+          <span className="mgmt-kpi-meta">Salaried weekly schedule</span>
+        </article>
+      </section>
+
+      {/* Filter & View Controls */}
+      <section className="mgmt-toolbar">
         <div className="mgmt-toolbar-left">
-          <div className="search-box">
-            <Search size={18} className="search-icon" />
+          <div className="mgmt-search-box">
+            <Search size={16} className="search-icon" />
             <input
               type="text"
-              placeholder="Search by name, email..."
-              className="search-input"
+              placeholder="Search name, @username, email, or ID..."
+              className="mgmt-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
+            {searchQuery && (
+              <button
+                type="button"
+                className="mgmt-search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
-          <div className="dropdown-box" style={{ padding: 0, position: 'relative' }}>
+
+          <div className="mgmt-select-wrap">
             <select
-              style={{ width: '100%', height: '100%', background: 'transparent', border: 'none', outline: 'none', padding: '10px 32px 10px 16px', appearance: 'none', cursor: 'pointer', fontWeight: 500, color: 'var(--text-main)', fontFamily: 'inherit' }}
+              className="mgmt-filter-select"
               value={roleFilter}
-              onChange={e => setRoleFilter(e.target.value)}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              aria-label="Filter by role"
             >
               <option value="all">All Roles</option>
               <option value="admin">Admin</option>
-              <option value="user">Agent</option>
+              <option value="user">Employee</option>
             </select>
-            <ChevronDown size={16} style={{ position: 'absolute', right: '12px', pointerEvents: 'none', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <ChevronDown size={14} className="mgmt-select-chevron" />
           </div>
+
+          <div className="mgmt-select-wrap">
+            <select
+              className="mgmt-filter-select"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              aria-label="Filter by employee type"
+            >
+              <option value="all">All Types</option>
+              <option value="Timed">Timed</option>
+              <option value="Fixed">Fixed</option>
+            </select>
+            <ChevronDown size={14} className="mgmt-select-chevron" />
+          </div>
+
+          <div className="mgmt-select-wrap">
+            <select
+              className="mgmt-filter-select"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by status"
+            >
+              <option value="all">All Status</option>
+              <option value="active">Active</option>
+              <option value="inactive">Deactivated</option>
+            </select>
+            <ChevronDown size={14} className="mgmt-select-chevron" />
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="mgmt-reset-btn"
+              onClick={() => {
+                setSearchQuery('');
+                setRoleFilter('all');
+                setTypeFilter('all');
+                setStatusFilter('all');
+              }}
+            >
+              Reset
+            </button>
+          )}
         </div>
+
         <div className="mgmt-toolbar-right">
-          <div className="view-mode-toggle" style={{ display: 'flex', background: 'rgba(0,0,0,0.2)', borderRadius: '8px', padding: '4px' }}>
-            <button 
-              className={`view-toggle-btn ${viewMode === 'table' ? 'active' : ''}`} 
+          <span className="mgmt-results-count">
+            Showing {filteredEmployees.length} of {employees.length}
+          </span>
+
+          <div className="view-mode-toggle" role="group" aria-label="View mode">
+            <button
+              type="button"
+              className={`view-toggle-btn ${viewMode === 'table' ? 'active' : ''}`}
               onClick={() => setViewMode('table')}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px 12px', border: 'none', background: viewMode === 'table' ? 'var(--primary)' : 'transparent', color: viewMode === 'table' ? '#fff' : 'var(--text-muted)', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}
               title="Table View"
+              aria-label="Table View"
             >
               <List size={16} />
             </button>
-            <button 
-              className={`view-toggle-btn ${viewMode === 'card' ? 'active' : ''}`} 
+            <button
+              type="button"
+              className={`view-toggle-btn ${viewMode === 'card' ? 'active' : ''}`}
               onClick={() => setViewMode('card')}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px 12px', border: 'none', background: viewMode === 'card' ? 'var(--primary)' : 'transparent', color: viewMode === 'card' ? '#fff' : 'var(--text-muted)', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}
               title="Card View"
+              aria-label="Card View"
             >
               <LayoutGrid size={16} />
             </button>
           </div>
-          <button className="btn btn-primary mgmt-btn" onClick={toggleForm}>
-            <UserPlus size={18} /> New User
-          </button>
-          <button className="btn btn-outline mgmt-btn export-btn" onClick={handleExport}>
-            <Download size={18} /> Export
-          </button>
         </div>
+      </section>
+
+      {/* Main Directory Table / Cards */}
+      <div className="mgmt-table-container">
+        {viewMode === 'table' ? (
+          <div className="table-responsive">
+            <table className="mgmt-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Role</th>
+                  <th>Type</th>
+                  <th>Rate</th>
+                  <th>Contact</th>
+                  <th>Status</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredEmployees.length > 0 ? (
+                  filteredEmployees.map((emp) => {
+                    const empName = (emp.full_name || emp.username || 'User').trim();
+                    const isFixed = (emp.employee_type || '').toLowerCase() === 'fixed';
+                    const isInactive = parseInt(emp.is_active ?? 1, 10) === 0;
+                    const rateDisplay = formatRate(emp);
+
+                    return (
+                      <tr
+                        key={emp.id}
+                        className="clickable-row"
+                        onClick={() => handleViewDetails(emp)}
+                      >
+                        <td data-label="Employee" className="employee-info-cell">
+                          <div className="user-cell">
+                            {renderAvatar(emp, 'user-avatar')}
+                            <div className="user-info">
+                              <span className="user-name">{empName}</span>
+                              <span className="user-submeta">
+                                @{emp.username} · EMP-{String(emp.id).padStart(4, '0')}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td data-label="Role">
+                          <span className={`mgmt-role-badge ${emp.role}`}>
+                            {emp.role === 'admin' ? <Crown size={12} /> : <Users size={12} />}
+                            {emp.role === 'admin' ? 'Admin' : 'Employee'}
+                          </span>
+                        </td>
+                        <td data-label="Type">
+                          <span className={`mgmt-type-pill ${isFixed ? 'fixed' : 'timed'}`}>
+                            {isFixed ? 'Fixed' : 'Timed'}
+                          </span>
+                        </td>
+                        <td data-label="Rate" className="rate-cell">
+                          {emp.role === 'admin' ? (
+                            <span className="muted-dash">—</span>
+                          ) : rateDisplay === '—' ? (
+                            <span className="muted-dash">—</span>
+                          ) : (
+                            <span className="rate-value">{rateDisplay}</span>
+                          )}
+                        </td>
+                        <td data-label="Contact" className="contact-cell">
+                          {emp.email || emp.phone ? (
+                            <div className="contact-stack">
+                              {emp.email && (
+                                <span className="contact-line" title={emp.email}>
+                                  <Mail size={12} /> {emp.email}
+                                </span>
+                              )}
+                              {emp.phone && (
+                                <span className="contact-line muted">
+                                  <Phone size={12} /> {emp.phone}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="muted-dash">—</span>
+                          )}
+                        </td>
+                        <td data-label="Status">
+                          {isInactive ? (
+                            <span className="status-badge-inactive">
+                              <X size={12} /> Deactivated
+                            </span>
+                          ) : (
+                            <span className="status-badge-active">
+                              <CheckCircle size={12} /> Active
+                            </span>
+                          )}
+                        </td>
+                        <td data-label="Actions" className="actions-cell">
+                          <div className="action-buttons">
+                            <button
+                              type="button"
+                              className="mgmt-action-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEditClick(emp);
+                              }}
+                              title="Edit User"
+                            >
+                              <Edit2 size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="mgmt-action-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleViewDetails(emp);
+                              }}
+                              title="User Details"
+                            >
+                              <Briefcase size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="mgmt-action-btn delete-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDelete(emp.id);
+                              }}
+                              title="Delete User"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan="7" className="empty-state">
+                      No employees found matching your filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="mgmt-grid">
+            {filteredEmployees.length > 0 ? (
+              filteredEmployees.map((emp, index) => {
+                const empName = (emp.full_name || emp.username || 'User').trim();
+                const isFixed = (emp.employee_type || '').toLowerCase() === 'fixed';
+                const isInactive = parseInt(emp.is_active ?? 1, 10) === 0;
+                const rateDisplay = formatRate(emp);
+
+                return (
+                  <article
+                    key={emp.id}
+                    className="team-card"
+                    onClick={() => handleViewDetails(emp)}
+                    style={{ animationDelay: `${Math.min(index * 0.04, 0.35)}s` }}
+                  >
+                    <div className="team-card-header">
+                      {renderAvatar(emp, 'team-card-avatar')}
+                      <div className="team-card-actions">
+                        <button
+                          type="button"
+                          className="mgmt-action-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleEditClick(emp);
+                          }}
+                          title="Edit User"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="mgmt-action-btn delete-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(emp.id);
+                          }}
+                          title="Delete User"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="team-card-info">
+                      <h3>{empName}</h3>
+                      <p className="team-card-handle">
+                        @{emp.username} · EMP-{String(emp.id).padStart(4, '0')}
+                      </p>
+
+                      <div className="team-card-badges">
+                        <span className={`mgmt-role-badge ${emp.role}`}>
+                          {emp.role === 'admin' ? <Crown size={11} /> : <Users size={11} />}
+                          {emp.role === 'admin' ? 'Admin' : 'Employee'}
+                        </span>
+                        <span className={`mgmt-type-pill ${isFixed ? 'fixed' : 'timed'}`}>
+                          {isFixed ? 'Fixed' : 'Timed'}
+                        </span>
+                      </div>
+
+                      <div className="team-card-meta">
+                        <div className="team-card-meta-row">
+                          <span>Compensation</span>
+                          <strong>{emp.role === 'admin' ? '—' : rateDisplay}</strong>
+                        </div>
+                        <div className="team-card-meta-row">
+                          <span>Email</span>
+                          <strong title={emp.email || ''}>{emp.email || '—'}</strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="team-card-footer">
+                      {isInactive ? (
+                        <span className="status-badge-inactive">
+                          <X size={12} /> Deactivated
+                        </span>
+                      ) : (
+                        <span className="status-badge-active">
+                          <CheckCircle size={12} /> Active
+                        </span>
+                      )}
+                      <span className="team-card-view-link">View profile →</span>
+                    </div>
+                  </article>
+                );
+              })
+            ) : (
+              <div className="empty-state" style={{ gridColumn: '1 / -1' }}>
+                No employees found matching your filters.
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
+      {/* Add / Edit Employee Modal */}
       {isModalOpen && (
         <div className="modal-overlay" onClick={closeModal}>
-          <div className="modal-content glass" onClick={e => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'row', width: '850px', maxWidth: '95vw', padding: 0, maxHeight: '85vh', overflow: 'hidden', borderRadius: '16px' }}>
-
-            {/* Left Sidebar */}
-            <div style={{ flex: '0 0 250px', borderRight: '1px solid var(--card-border)', padding: '24px', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--sidebar-bg, rgba(0,0,0,0.02))' }}>
-              <div style={{ marginBottom: '32px' }}>
-                <h3 className="modal-title" style={{ margin: 0 }}>{editingId ? 'Edit Employee' : 'Add Employee'}</h3>
+          <div
+            className="modal-content glass mgmt-edit-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mgmt-modal-sidebar">
+              <div className="mgmt-modal-sidebar-head">
+                <h3 className="modal-title">{editingId ? 'Edit Employee' : 'Add Employee'}</h3>
               </div>
 
-              <div className="modal-avatar-section" style={{ marginBottom: '32px', textAlign: 'center' }}>
-                <div className="modal-avatar-preview" style={{ width: '80px', height: '80px', margin: '0 auto 12px' }}>
+              <div className="modal-avatar-section">
+                <div className="modal-avatar-preview">
                   {previewImage ? (
-                    <img src={renderProfilePicture(previewImage)} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
+                    <img src={renderProfilePicture(previewImage)} alt="Preview" />
                   ) : (
-                    <div style={{ width: '100%', height: '100%', borderRadius: '50%', background: 'var(--card-border)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <User size={32} style={{ opacity: 0.4 }} />
-                    </div>
+                    <User size={32} style={{ opacity: 0.4 }} />
                   )}
                 </div>
-                <label className="modal-avatar-upload" style={{ display: 'block', fontSize: '0.85rem', color: 'var(--primary-color, #3b82f6)', cursor: 'pointer', fontWeight: '500' }}>
+                <label className="modal-avatar-upload">
                   Change Picture
                   <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageChange} />
                 </label>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div className="mgmt-modal-nav">
                 {[
                   { id: 'profile', label: formData.role === 'admin' ? 'Profile Details' : 'Personal Details' },
-                  ...(formData.role === 'admin' ? [] : [
-                    { id: 'rate', label: 'Compensation & Rates' },
-                    { id: 'government', label: 'Government ID' }
-                  ])
-                ].map(tab => (
+                  ...(formData.role === 'admin'
+                    ? []
+                    : [
+                        { id: 'rate', label: 'Compensation & Rates' },
+                        { id: 'government', label: 'Government ID' },
+                      ]),
+                ].map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveModalTab(tab.id)}
-                    style={{
-                      padding: '12px 16px',
-                      textAlign: 'left',
-                      background: activeModalTab === tab.id ? 'var(--primary-color, #3b82f6)' : 'transparent',
-                      color: activeModalTab === tab.id ? '#fff' : 'var(--text-main)',
-                      border: 'none',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                      fontWeight: activeModalTab === tab.id ? '600' : '400',
-                      transition: 'all 0.2s'
-                    }}
+                    className={`mgmt-modal-tab-btn ${activeModalTab === tab.id ? 'active' : ''}`}
                   >
                     {tab.label}
                   </button>
@@ -565,32 +1059,47 @@ const EmployeeManagement = () => {
               </div>
             </div>
 
-            {/* Right Content */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', maxHeight: '100%', overflow: 'hidden' }}>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '16px 24px 0' }}>
-                <button className="modal-close-btn" onClick={closeModal} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
-                  <X size={24} />
+            <div className="mgmt-modal-main">
+              <div className="mgmt-modal-topbar">
+                <button type="button" className="modal-close-btn" onClick={closeModal}>
+                  <X size={20} />
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} style={{ flex: 1, overflowY: 'auto', padding: '0 32px 32px', display: 'flex', flexDirection: 'column' }}>
+              <form onSubmit={handleSubmit} className="mgmt-modal-form">
                 {activeModalTab === 'profile' && (
                   <div className="form-section animate-panel">
-                    <h4 style={{ marginTop: 0, marginBottom: '20px', color: 'var(--text-main)' }}>
+                    <h4 className="mgmt-modal-section-title">
                       {formData.role === 'admin' ? 'Profile Details' : 'Personal Details'}
                     </h4>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                    <div className="mgmt-form-grid">
                       <div className="modal-field">
                         <label>Full Name</label>
-                        <input type="text" className="input-field" value={formData.full_name} onChange={e => setFormData({ ...formData, full_name: e.target.value })} required />
+                        <input
+                          type="text"
+                          className="input-field"
+                          value={formData.full_name}
+                          onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
+                          required
+                        />
                       </div>
                       <div className="modal-field">
                         <label>Username</label>
-                        <input type="text" className="input-field" value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} required />
+                        <input
+                          type="text"
+                          className="input-field"
+                          value={formData.username}
+                          onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                          required
+                        />
                       </div>
                       <div className="modal-field">
                         <label>Sex</label>
-                        <select className="input-field" value={formData.sex} onChange={e => setFormData({ ...formData, sex: e.target.value })}>
+                        <select
+                          className="input-field"
+                          value={formData.sex}
+                          onChange={(e) => setFormData({ ...formData, sex: e.target.value })}
+                        >
                           <option value="">Select Sex</option>
                           <option value="Male">Male</option>
                           <option value="Female">Female</option>
@@ -599,27 +1108,39 @@ const EmployeeManagement = () => {
                       </div>
                       <div className="modal-field">
                         <label>Role</label>
-                        <select className="input-field" value={formData.role} onChange={e => {
-                          const newRole = e.target.value;
-                          setFormData({ ...formData, role: newRole });
-                          if (newRole === 'admin' && activeModalTab !== 'profile') {
-                            setActiveModalTab('profile');
-                          }
-                        }}>
-                          <option value="user">User</option>
+                        <select
+                          className="input-field"
+                          value={formData.role}
+                          onChange={(e) => {
+                            const newRole = e.target.value;
+                            setFormData({ ...formData, role: newRole });
+                            if (newRole === 'admin' && activeModalTab !== 'profile') {
+                              setActiveModalTab('profile');
+                            }
+                          }}
+                        >
+                          <option value="user">Employee</option>
                           <option value="admin">Admin</option>
                         </select>
                       </div>
                       <div className="modal-field">
                         <label>Employee Type</label>
-                        <select className="input-field" value={formData.employee_type} onChange={e => setFormData({ ...formData, employee_type: e.target.value })}>
+                        <select
+                          className="input-field"
+                          value={formData.employee_type}
+                          onChange={(e) => setFormData({ ...formData, employee_type: e.target.value })}
+                        >
                           <option value="Timed">Timed</option>
                           <option value="Fixed">Fixed</option>
                         </select>
                       </div>
                       {formData.role !== 'admin' && (
                         <div className="modal-field">
-                          <label>{(formData.employee_type || '').toLowerCase() === 'fixed' ? 'Weekly Rate ($)' : 'Hourly Rate ($)'}</label>
+                          <label>
+                            {(formData.employee_type || '').toLowerCase() === 'fixed'
+                              ? 'Weekly Rate ($)'
+                              : 'Hourly Rate ($)'}
+                          </label>
                           {(formData.employee_type || '').toLowerCase() === 'fixed' ? (
                             <input
                               type="number"
@@ -627,7 +1148,7 @@ const EmployeeManagement = () => {
                               className="input-field"
                               placeholder="0.00"
                               value={formData.weekly_rate}
-                              onChange={e => setFormData({ ...formData, weekly_rate: e.target.value })}
+                              onChange={(e) => setFormData({ ...formData, weekly_rate: e.target.value })}
                             />
                           ) : (
                             <input
@@ -636,66 +1157,69 @@ const EmployeeManagement = () => {
                               className="input-field"
                               placeholder="0.00"
                               value={formData.hourly_rate}
-                              onChange={e => setFormData({ ...formData, hourly_rate: e.target.value })}
+                              onChange={(e) => setFormData({ ...formData, hourly_rate: e.target.value })}
                             />
                           )}
                         </div>
                       )}
                       <div className="modal-field">
                         <label>Email Address</label>
-                        <input type="email" className="input-field" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} />
+                        <input
+                          type="email"
+                          className="input-field"
+                          value={formData.email}
+                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        />
                       </div>
                       <div className="modal-field">
                         <label>Phone Number</label>
                         <div style={{ display: 'flex', gap: '8px' }}>
-                          <select 
-                            className="input-field" 
-                            style={{ width: '100px', flexShrink: 0, padding: '10px 8px' }}
-                            value={formData.phone_code} 
-                            onChange={e => setFormData({ ...formData, phone_code: e.target.value })}
+                          <select
+                            className="input-field"
+                            style={{ width: '104px', flexShrink: 0, padding: '10px 8px' }}
+                            value={formData.phone_code}
+                            onChange={(e) => setFormData({ ...formData, phone_code: e.target.value })}
                           >
                             <option value="+1">US (+1)</option>
                             <option value="+63">PH (+63)</option>
                           </select>
-                          <input 
-                            type="text" 
-                            className="input-field" 
+                          <input
+                            type="text"
+                            className="input-field"
                             placeholder="000-000-0000"
-                            value={formData.phone_number} 
-                            onChange={handlePhoneChange} 
+                            value={formData.phone_number}
+                            onChange={handlePhoneChange}
                           />
                         </div>
                       </div>
                       <div className="modal-field" style={{ gridColumn: '1 / -1' }}>
                         <label>Address</label>
-                        <input type="text" className="input-field" value={formData.address} onChange={e => setFormData({ ...formData, address: e.target.value })} />
+                        <input
+                          type="text"
+                          className="input-field"
+                          value={formData.address}
+                          onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                        />
                       </div>
                     </div>
-                    <div className="modal-field" style={{ marginTop: '16px' }}>
-                      <label>Password {editingId && <span className="field-hint">(leave blank to keep current)</span>}</label>
+                    <div className="modal-field" style={{ marginTop: '12px' }}>
+                      <label>
+                        Password{' '}
+                        {editingId && <span className="field-hint">(leave blank to keep current)</span>}
+                      </label>
                       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                         <input
                           type={showPassword ? 'text' : 'password'}
                           className="input-field"
                           style={{ paddingRight: '40px', width: '100%' }}
                           value={formData.password}
-                          onChange={e => setFormData({ ...formData, password: e.target.value })}
+                          onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
-                          style={{
-                            position: 'absolute',
-                            right: '10px',
-                            background: 'none',
-                            border: 'none',
-                            color: 'var(--text-muted)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            padding: '4px'
-                          }}
+                          className="mgmt-password-toggle"
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
                         >
                           {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                         </button>
@@ -706,55 +1230,94 @@ const EmployeeManagement = () => {
 
                 {activeModalTab === 'rate' && formData.role !== 'admin' && (
                   <div className="form-section animate-panel">
-                    <h4 style={{ marginTop: 0, marginBottom: '20px', color: 'var(--text-main)' }}>Rate & Benefits</h4>
+                    <h4 className="mgmt-modal-section-title">Rate & Benefits</h4>
                     <div className="modal-field">
                       {(formData.employee_type || '').toLowerCase() === 'fixed' ? (
                         <>
                           <label>Weekly Rate ($)</label>
-                          <input type="number" step="0.01" className="input-field" placeholder="0.00" value={formData.weekly_rate} onChange={e => setFormData({ ...formData, weekly_rate: e.target.value })} />
+                          <input
+                            type="number"
+                            step="0.01"
+                            className="input-field"
+                            placeholder="0.00"
+                            value={formData.weekly_rate}
+                            onChange={(e) => setFormData({ ...formData, weekly_rate: e.target.value })}
+                          />
                         </>
                       ) : (
                         <>
                           <label>Hourly Rate ($)</label>
-                          <input type="number" step="0.01" className="input-field" placeholder="0.00" value={formData.hourly_rate} onChange={e => setFormData({ ...formData, hourly_rate: e.target.value })} />
+                          <input
+                            type="number"
+                            step="0.01"
+                            className="input-field"
+                            placeholder="0.00"
+                            value={formData.hourly_rate}
+                            onChange={(e) => setFormData({ ...formData, hourly_rate: e.target.value })}
+                          />
                         </>
                       )}
                     </div>
-                    <div className="modal-field" style={{ marginTop: '16px' }}>
+                    <div className="modal-field" style={{ marginTop: '14px' }}>
                       <label>Leave Credits (Days/Year)</label>
-                      <input type="number" min="0" className="input-field" value={formData.leave_credits} onChange={e => setFormData({ ...formData, leave_credits: e.target.value })} />
+                      <input
+                        type="number"
+                        min="0"
+                        className="input-field"
+                        value={formData.leave_credits}
+                        onChange={(e) => setFormData({ ...formData, leave_credits: e.target.value })}
+                      />
                     </div>
                   </div>
                 )}
 
                 {activeModalTab === 'government' && formData.role !== 'admin' && (
                   <div className="form-section animate-panel">
-                    <h4 style={{ marginTop: 0, marginBottom: '20px', color: 'var(--text-main)' }}>Government ID</h4>
+                    <h4 className="mgmt-modal-section-title">Government ID</h4>
                     <div className="modal-field">
                       <label>Government ID Number</label>
-                      <input type="text" className="input-field" value={formData.id_number} onChange={e => setFormData({ ...formData, id_number: e.target.value })} />
+                      <input
+                        type="text"
+                        className="input-field"
+                        value={formData.id_number}
+                        onChange={(e) => setFormData({ ...formData, id_number: e.target.value })}
+                      />
                     </div>
-                    <div className="modal-field" style={{ marginTop: '16px' }}>
+                    <div className="modal-field" style={{ marginTop: '14px' }}>
                       <label>Upload Government ID</label>
-                      <input type="file" className="input-field" onChange={e => setGovIdFile(e.target.files[0])} />
+                      <input
+                        type="file"
+                        className="input-field"
+                        onChange={(e) => setGovIdFile(e.target.files[0])}
+                      />
                     </div>
                   </div>
                 )}
 
-                <div style={{ marginTop: 'auto', paddingTop: '32px', display: 'flex', justifyContent: 'flex-end', gap: '12px', alignItems: 'center' }}>
-                  {formError && (
-                    <div style={{ color: '#ef4444', fontSize: '0.9rem', marginRight: 'auto', fontWeight: '500' }}>
-                      {formError}
-                    </div>
-                  )}
+                <div className="mgmt-modal-footer">
+                  {formError && <div className="mgmt-form-error">{formError}</div>}
                   {editingId && (
-                     <button type="button" className="btn" onClick={() => setFormData({...formData, is_active: formData.is_active ? 0 : 1})} style={{ padding: '10px 24px', borderRadius: '8px', marginRight: 'auto', background: formData.is_active ? '#ef4444' : '#10b981', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 600 }}>
-                       {formData.is_active ? 'Deactivate User' : 'Activate User'}
-                     </button>
+                    <button
+                      type="button"
+                      className={`btn mgmt-status-toggle-btn ${formData.is_active ? 'deactivate' : 'activate'}`}
+                      onClick={() => setFormData({ ...formData, is_active: formData.is_active ? 0 : 1 })}
+                    >
+                      {formData.is_active ? 'Deactivate User' : 'Activate User'}
+                    </button>
                   )}
-                  <button type="button" className="btn btn-ghost" onClick={closeModal} style={{ padding: '10px 24px', borderRadius: '8px' }}>Cancel</button>
-                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ padding: '10px 24px', borderRadius: '8px' }}>
-                    {loading ? <><span className="spinner"></span> Saving...</> : (editingId ? "Update Employee" : "Save Employee")}
+                  <button type="button" className="btn btn-ghost" onClick={closeModal}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={loading}>
+                    {loading ? (
+                      <>
+                        <span className="spinner"></span> Saving...
+                      </>
+                    ) : editingId ? (
+                      'Update Employee'
+                    ) : (
+                      'Save Employee'
+                    )}
                   </button>
                 </div>
               </form>
@@ -763,193 +1326,42 @@ const EmployeeManagement = () => {
         </div>
       )}
 
-      <div className="glass mgmt-table-container">
-        {viewMode === 'table' ? (
-          <div className="table-responsive">
-            <table className="mgmt-table">
-            <thead>
-              <tr>
-                <th>USER</th>
-                <th>ROLE</th>
-                <th>TYPE</th>
-                <th>RATE</th>
-                <th>EMAIL ADDRESS</th>
-                <th>STATUS</th>
-                <th className="text-right">ACTIONS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredEmployees.length > 0 ? (
-                filteredEmployees.map((emp, index) => (
-                  <tr key={index} className="clickable-row" onClick={() => handleViewDetails(emp)}>
-                    <td data-label="User" className="employee-info-cell">
-                      <div className="user-cell">
-                        <div className="user-avatar" style={{ backgroundColor: `hsl(${(emp.id * 137) % 360}, 70%, 40%)` }}>
-                          {emp.profile_picture ? (
-                            <img src={renderProfilePicture(emp.profile_picture)} alt={emp.full_name} className="user-avatar-img" />
-                          ) : (
-                            getInitials(emp.full_name)
-                          )}
-                        </div>
-                        <div className="user-info">
-                          <span className="user-name">{emp.full_name}</span>
-                          <span className="user-email">{emp.username}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td data-label="Role">
-                      <span className={`mgmt-role-badge ${emp.role}`}>
-                        {emp.role === 'admin' ? <Crown size={14} className="role-icon" /> : <Users size={14} className="role-icon" />}
-                        {emp.role === 'admin' ? 'ADMIN' : 'AGENT'}
-                      </span>
-                    </td>
-                    <td data-label="Type">
-                      <span className="mgmt-role-badge" style={{ background: 'var(--card-bg)', color: 'var(--text-main)', border: '1px solid var(--card-border)' }}>
-                        {(emp.employee_type || '').toLowerCase() === 'fixed' ? 'Fixed' : 'Timed'}
-                      </span>
-                    </td>
-                    <td data-label="Rate" className="rate-cell">
-                      {(emp.employee_type || '').toLowerCase() === 'fixed' ? (
-                        parseFloat(emp.weekly_rate) === 0 || !emp.weekly_rate ? '-- --' : `$${parseFloat(emp.weekly_rate).toFixed(2)}/wk`
-                      ) : (
-                        parseFloat(emp.hourly_rate) === 0 || !emp.hourly_rate ? '-- --' : `$${parseFloat(emp.hourly_rate).toFixed(2)}/hr`
-                      )}
-                    </td>
-                    <td data-label="Email">
-                      {emp.email || '--'}
-                    </td>
-                    <td data-label="Status">
-                      {parseInt(emp.is_active) === 0 ? (
-                        <span className="status-badge-inactive" style={{ color: 'var(--danger)', display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'rgba(239, 68, 68, 0.1)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 600 }}>
-                          <X size={14} /> DEACTIVATED
-                        </span>
-                      ) : (
-                        <span className="status-badge-active" style={{ color: 'var(--success)', display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'rgba(16, 185, 129, 0.1)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 600 }}>
-                          <CheckCircle size={14} /> ACTIVE
-                        </span>
-                      )}
-                    </td>
-                    <td data-label="Actions" className="actions-cell">
-                      <div className="action-buttons">
-                        <button className="mgmt-action-btn" onClick={(e) => { e.stopPropagation(); handleEditClick(emp); }} title="Edit User">
-                          <Edit2 size={16} />
-                        </button>
-                        <button className="mgmt-action-btn" onClick={(e) => { e.stopPropagation(); handleViewDetails(emp); }} title="User Details">
-                          <Briefcase size={16} />
-                        </button>
-                        <button className="mgmt-action-btn delete-btn" onClick={(e) => { e.stopPropagation(); handleDelete(emp.id); }} title="Delete User">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan="7" className="empty-state">
-                    No employees found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        ) : (
-          <div className="mgmt-grid" style={{ padding: '24px', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '20px' }}>
-            {filteredEmployees.length > 0 ? (
-              filteredEmployees.map((emp, index) => (
-                <div key={index} className="team-card" onClick={() => handleViewDetails(emp)} style={{ animation: `fade-in-up-emp 0.5s ease ${index * 0.05}s both` }}>
-                  <div className="team-card-avatar">
-                    {emp.profile_picture ? (
-                      <img src={renderProfilePicture(emp.profile_picture)} alt={emp.full_name} />
-                    ) : (
-                      <span>{getInitials(emp.full_name)}</span>
-                    )}
-                  </div>
-                  <div className="team-card-info">
-                    <h3>{emp.full_name}</h3>
-                    <p>@{emp.username}</p>
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '6px', flexWrap: 'wrap' }}>
-                      <span className={`team-role-badge ${emp.role}`}>
-                        {emp.role === 'admin' ? <Crown size={12}/> : <Users size={12}/>} {emp.role === 'admin' ? 'Administrator' : 'Agent'}
-                      </span>
-                      <span className="mgmt-role-badge" style={{ fontSize: '0.75rem', padding: '2px 8px', background: 'var(--card-bg)', color: 'var(--text-main)', border: '1px solid var(--card-border)' }}>
-                        {(emp.employee_type || '').toLowerCase() === 'fixed' ? 'Fixed' : 'Timed'}
-                      </span>
-                    </div>
-                    {emp.role !== 'admin' && (
-                      <p style={{ margin: '6px 0 0 0', fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary-color, #3b82f6)' }}>
-                        {(emp.employee_type || '').toLowerCase() === 'fixed'
-                          ? (parseFloat(emp.weekly_rate) === 0 || !emp.weekly_rate ? '-- --' : `$${parseFloat(emp.weekly_rate).toFixed(2)}/wk`)
-                          : (parseFloat(emp.hourly_rate) === 0 || !emp.hourly_rate ? '-- --' : `$${parseFloat(emp.hourly_rate).toFixed(2)}/hr`)}
-                      </p>
-                    )}
-                  </div>
-                  <div className="team-card-actions" style={{ position: 'absolute', top: '12px', right: '12px', display: 'flex', gap: '8px' }}>
-                     <button className="mgmt-action-btn" onClick={(e) => { e.stopPropagation(); handleEditClick(emp); }} style={{ background: 'rgba(255,255,255,0.1)', padding: '6px', borderRadius: '6px', color: '#fff', border: 'none', cursor: 'pointer' }}>
-                       <Edit2 size={14} />
-                     </button>
-                     <button className="mgmt-action-btn delete-btn" onClick={(e) => { e.stopPropagation(); handleDelete(emp.id); }} style={{ background: 'rgba(239, 68, 68, 0.2)', padding: '6px', borderRadius: '6px', color: '#ef4444', border: 'none', cursor: 'pointer' }}>
-                       <Trash2 size={14} />
-                     </button>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="empty-state" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '40px' }}>
-                No employees found.
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
       {/* Employee Details Modal */}
       {selectedEmployeeForView && (
         <div className="modal-overlay" onClick={closeDetailsModal}>
-          <div className="modal-content glass details-modal" onClick={e => e.stopPropagation()}>
+          <div className="modal-content glass details-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="details-header-info">
-                <div className="avatar-large" style={{ backgroundColor: `hsl(${(selectedEmployeeForView.id * 137) % 360}, 70%, 40%)` }}>
-                  {selectedEmployeeForView.profile_picture ? (
-                    <img src={renderProfilePicture(selectedEmployeeForView.profile_picture)} alt={selectedEmployeeForView.full_name} className="user-avatar-img" />
-                  ) : (
-                    getInitials(selectedEmployeeForView.full_name)
-                  )}
-                </div>
+                {renderAvatar(selectedEmployeeForView, 'avatar-large')}
                 <div>
-                  <h3 className="modal-title">{selectedEmployeeForView.full_name}</h3>
+                  <h3 className="modal-title">
+                    {(selectedEmployeeForView.full_name || selectedEmployeeForView.username).trim()}
+                  </h3>
                   <div className="emp-badges">
                     <span className={`role-badge ${selectedEmployeeForView.role}`}>
-                      {selectedEmployeeForView.role === 'admin' ? <Crown size={12} /> : <Briefcase size={12} />} {selectedEmployeeForView.role}
+                      {selectedEmployeeForView.role === 'admin' ? (
+                        <Crown size={12} />
+                      ) : (
+                        <Briefcase size={12} />
+                      )}{' '}
+                      {selectedEmployeeForView.role === 'admin' ? 'Admin' : 'Employee'}
                     </span>
                     {selectedEmployeeForView.role !== 'admin' && (
                       <span className="rate-badge">
-                        {(selectedEmployeeForView.employee_type || '').toLowerCase() === 'fixed' ? (
-                          parseFloat(selectedEmployeeForView.weekly_rate) === 0 || !selectedEmployeeForView.weekly_rate ? (
-                            '-- --'
-                          ) : (
-                            <><DollarSign size={12} /> {parseFloat(selectedEmployeeForView.weekly_rate).toFixed(2)}/wk</>
-                          )
-                        ) : (
-                          parseFloat(selectedEmployeeForView.hourly_rate) === 0 || !selectedEmployeeForView.hourly_rate ? (
-                            '-- --'
-                          ) : (
-                            <><DollarSign size={12} /> {parseFloat(selectedEmployeeForView.hourly_rate).toFixed(2)}/hr</>
-                          )
-                        )}
+                        <DollarSign size={12} /> {formatRate(selectedEmployeeForView)}
                       </span>
                     )}
                   </div>
                 </div>
               </div>
-              <button className="modal-close-btn" onClick={closeDetailsModal}>
+              <button type="button" className="modal-close-btn" onClick={closeDetailsModal}>
                 <X size={20} />
               </button>
             </div>
 
-            <div className="details-tabs" style={{ overflowX: 'auto', whiteSpace: 'nowrap' }}>
+            <div className="details-tabs">
               <button
+                type="button"
                 className={`tab-btn ${activeTab === 'profile' ? 'active' : ''}`}
                 onClick={() => setActiveTab('profile')}
               >
@@ -957,6 +1369,7 @@ const EmployeeManagement = () => {
               </button>
               {selectedEmployeeForView.role !== 'admin' && (
                 <button
+                  type="button"
                   className={`tab-btn ${activeTab === 'government' ? 'active' : ''}`}
                   onClick={() => setActiveTab('government')}
                 >
@@ -964,6 +1377,7 @@ const EmployeeManagement = () => {
                 </button>
               )}
               <button
+                type="button"
                 className={`tab-btn ${activeTab === 'dtr' ? 'active' : ''}`}
                 onClick={() => setActiveTab('dtr')}
               >
@@ -985,49 +1399,49 @@ const EmployeeManagement = () => {
                         </div>
                         <div className="info-group">
                           <label>Full Name</label>
-                          <p>{selectedEmployeeForView.full_name || '--'}</p>
+                          <p>{selectedEmployeeForView.full_name || '—'}</p>
                         </div>
                         <div className="info-group">
                           <label>Username</label>
-                          <p>{selectedEmployeeForView.username || '--'}</p>
+                          <p>{selectedEmployeeForView.username || '—'}</p>
                         </div>
                         <div className="info-group">
                           <label>Email Address</label>
-                          <p>{selectedEmployeeForView.email || '--'}</p>
+                          <p>{selectedEmployeeForView.email || '—'}</p>
                         </div>
                         <div className="info-group">
                           <label>Phone Number</label>
-                          <p>{selectedEmployeeForView.phone || '--'}</p>
+                          <p>{selectedEmployeeForView.phone || '—'}</p>
                         </div>
                         <div className="info-group">
                           <label>Sex</label>
-                          <p>{selectedEmployeeForView.sex || '--'}</p>
+                          <p>{selectedEmployeeForView.sex || '—'}</p>
                         </div>
                         <div className="info-group">
                           <label>Address</label>
-                          <p>{selectedEmployeeForView.address || '--'}</p>
+                          <p>{selectedEmployeeForView.address || '—'}</p>
                         </div>
                         <div className="info-group">
                           <label>Role</label>
-                          <p>{selectedEmployeeForView.role === 'admin' ? 'Administrator' : 'User'}</p>
+                          <p>{selectedEmployeeForView.role === 'admin' ? 'Administrator' : 'Employee'}</p>
                         </div>
                         <div className="info-group">
                           <label>Employee Type</label>
-                          <p>{(selectedEmployeeForView.employee_type || '').toLowerCase() === 'fixed' ? 'Fixed' : 'Timed'}</p>
+                          <p>
+                            {(selectedEmployeeForView.employee_type || '').toLowerCase() === 'fixed'
+                              ? 'Fixed'
+                              : 'Timed'}
+                          </p>
                         </div>
                         {selectedEmployeeForView.role !== 'admin' && (
-                          <>
-                            <div className="info-group">
-                              <label>{(selectedEmployeeForView.employee_type || '').toLowerCase() === 'fixed' ? 'Weekly Rate' : 'Hourly Rate'}</label>
-                              <p className="highlight-text">
-                                {(selectedEmployeeForView.employee_type || '').toLowerCase() === 'fixed' ? (
-                                  parseFloat(selectedEmployeeForView.weekly_rate) === 0 || !selectedEmployeeForView.weekly_rate ? '-- --' : `$${parseFloat(selectedEmployeeForView.weekly_rate).toFixed(2)}/wk`
-                                ) : (
-                                  parseFloat(selectedEmployeeForView.hourly_rate) === 0 || !selectedEmployeeForView.hourly_rate ? '-- --' : `$${parseFloat(selectedEmployeeForView.hourly_rate).toFixed(2)}/hr`
-                                )}
-                              </p>
-                            </div>
-                          </>
+                          <div className="info-group">
+                            <label>
+                              {(selectedEmployeeForView.employee_type || '').toLowerCase() === 'fixed'
+                                ? 'Weekly Rate'
+                                : 'Hourly Rate'}
+                            </label>
+                            <p className="highlight-text">{formatRate(selectedEmployeeForView)}</p>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1035,103 +1449,109 @@ const EmployeeManagement = () => {
 
                   {activeTab === 'government' && selectedEmployeeForView.role !== 'admin' && (
                     <div className="details-info-panel animate-panel">
-
-
-                      <div className="upload-gov-id-section" style={{ marginBottom: '30px', padding: '20px', background: 'var(--surface-color)', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-                        <h4 style={{ marginBottom: '16px', fontSize: '15px', color: 'var(--text-color)' }}>Upload New Government ID</h4>
-                        <form onSubmit={handleGovIdUpload} style={{ display: 'grid', gap: '16px', gridTemplateColumns: '1fr 1fr' }}>
+                      <div className="upload-gov-id-section">
+                        <h4>Upload New Government ID</h4>
+                        <form onSubmit={handleGovIdUpload} className="gov-id-upload-form">
                           <div className="modal-field">
-                            <label>ID Type (e.g. Passport, Driver's License)</label>
-                            <input 
-                              type="text" 
-                              className="input-field" 
+                            <label>ID Type (e.g. Passport, Driver&apos;s License)</label>
+                            <input
+                              type="text"
+                              className="input-field"
                               placeholder="Driver's License"
-                              value={govIdForm.id_type} 
-                              onChange={e => setGovIdForm({...govIdForm, id_type: e.target.value})}
+                              value={govIdForm.id_type}
+                              onChange={(e) => setGovIdForm({ ...govIdForm, id_type: e.target.value })}
                               required
                             />
                           </div>
                           <div className="modal-field">
                             <label>ID Number</label>
-                            <input 
-                              type="text" 
-                              className="input-field" 
+                            <input
+                              type="text"
+                              className="input-field"
                               placeholder="XXX-XXXX-XXXX"
-                              value={govIdForm.id_number} 
-                              onChange={e => setGovIdForm({...govIdForm, id_number: e.target.value})}
+                              value={govIdForm.id_number}
+                              onChange={(e) => setGovIdForm({ ...govIdForm, id_number: e.target.value })}
                               required
                             />
                           </div>
                           <div className="modal-field" style={{ gridColumn: '1 / -1' }}>
                             <label>ID Picture</label>
-                            <input 
-                              type="file" 
+                            <input
+                              type="file"
                               className="input-field"
                               accept="image/jpeg, image/png, image/gif, application/pdf"
-                              onChange={e => setGovIdForm({...govIdForm, file: e.target.files[0]})}
+                              onChange={(e) => setGovIdForm({ ...govIdForm, file: e.target.files[0] })}
                               required
                               style={{ padding: '8px' }}
                             />
                           </div>
                           <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
-                            <button type="submit" className="modal-submit-btn" disabled={govIdUploading} style={{ width: 'auto', padding: '10px 24px' }}>
+                            <button
+                              type="submit"
+                              className="modal-submit-btn"
+                              disabled={govIdUploading}
+                              style={{ width: 'auto', padding: '10px 24px' }}
+                            >
                               {govIdUploading ? 'Uploading...' : 'Upload ID'}
                             </button>
                           </div>
                         </form>
                       </div>
 
-                      <h4 style={{ marginBottom: '16px', fontSize: '15px', color: 'var(--text-main)' }}>Uploaded Government IDs</h4>
+                      <h4 style={{ marginBottom: '14px', fontSize: '0.95rem', color: 'var(--text-main)' }}>
+                        Uploaded Government IDs
+                      </h4>
                       {employeeGovIds.length === 0 ? (
-                        <div style={{ textAlign: 'center', padding: '30px', background: 'var(--sidebar-bg)', borderRadius: '12px', color: 'var(--text-muted)', border: '1px dashed var(--card-border)' }}>
-                          No Government IDs found for this employee.
-                        </div>
+                        <div className="gov-id-empty">No Government IDs found for this employee.</div>
                       ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
-                          {employeeGovIds.map(idRec => (
-                            <div key={idRec.id} style={{ background: 'var(--sidebar-bg)', padding: '16px', borderRadius: '12px', border: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                  <FileText size={18} style={{ color: 'var(--primary-color)' }} />
-                                  <span style={{ fontWeight: '500', color: 'var(--text-main)' }}>{idRec.id_type}</span>
-                                </div>
-                                <button onClick={() => handleDeleteGovId(idRec.id)} style={{ background: 'none', border: 'none', color: 'var(--error-color)', cursor: 'pointer', padding: '4px' }}>
-                                  <X size={16} />
-                                </button>
-                              </div>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                  <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>ID Number</span>
-                                  <span style={{ fontFamily: 'monospace', fontSize: '14px', color: 'var(--text-main)' }}>{idRec.id_number}</span>
-                                </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', textAlign: 'right' }}>
-                                  <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Date</span>
-                                  <span style={{ fontSize: '13px', color: 'var(--text-main)' }}>{new Date(idRec.uploaded_at).toLocaleDateString()}</span>
-                                </div>
-                              </div>
-                              <div style={{ position: 'relative', marginTop: 'auto', height: '120px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--card-border)' }}>
-                                <div style={{
-                                  position: 'absolute', top: '-10px', left: '-10px', right: '-10px', bottom: '-10px',
-                                  backgroundImage: `url(${idRec.file_path.startsWith('img/') ? `/${idRec.file_path}` : `${API_BASE.replace('/api', '') === '' ? '/backend' : API_BASE.replace('/api', '')}/${idRec.file_path}`})`,
-                                  backgroundSize: 'cover',
-                                  backgroundPosition: 'center',
-                                  filter: 'blur(5px)',
-                                  opacity: 0.5,
-                                  zIndex: 0
-                                }}></div>
-                                <a 
-                                  href={idRec.file_path.startsWith('img/') ? `/${idRec.file_path}` : `${API_BASE.replace('/api', '') === '' ? '/backend' : API_BASE.replace('/api', '')}/${idRec.file_path}`} 
-                                  target="_blank" 
-                                  rel="noopener noreferrer"
-                                  style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}
-                                >
-                                  <div style={{ background: 'var(--primary-color, #3b82f6)', color: '#fff', padding: '10px 16px', borderRadius: '8px', fontSize: '14px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.2)', transition: 'transform 0.2s', cursor: 'pointer' }} onMouseOver={e => e.currentTarget.style.transform = 'scale(1.05)'} onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}>
-                                    <Eye size={18} /> View Full Image
+                        <div className="gov-id-grid">
+                          {employeeGovIds.map((idRec) => {
+                            const fileUrl = idRec.file_path.startsWith('img/')
+                              ? `/${idRec.file_path}`
+                              : `${API_BASE.replace('/api', '') === '' ? '/backend' : API_BASE.replace('/api', '')}/${idRec.file_path}`;
+                            return (
+                              <div key={idRec.id} className="gov-id-card">
+                                <div className="gov-id-card-top">
+                                  <div className="gov-id-type">
+                                    <FileText size={16} />
+                                    <span>{idRec.id_type}</span>
                                   </div>
-                                </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteGovId(idRec.id)}
+                                    className="gov-id-del-btn"
+                                    aria-label="Delete ID"
+                                  >
+                                    <X size={15} />
+                                  </button>
+                                </div>
+                                <div className="gov-id-meta">
+                                  <div>
+                                    <span>ID Number</span>
+                                    <strong>{idRec.id_number}</strong>
+                                  </div>
+                                  <div style={{ textAlign: 'right' }}>
+                                    <span>Date</span>
+                                    <strong>{formatDateShort(idRec.uploaded_at)}</strong>
+                                  </div>
+                                </div>
+                                <div className="gov-id-preview">
+                                  <div
+                                    className="gov-id-preview-bg"
+                                    style={{ backgroundImage: `url(${fileUrl})` }}
+                                  />
+                                  <a
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="gov-id-view-btn"
+                                  >
+                                    <Eye size={16} /> View Full File
+                                  </a>
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1151,18 +1571,20 @@ const EmployeeManagement = () => {
                         </thead>
                         <tbody>
                           {employeeDtrRecords.length > 0 ? (
-                            employeeDtrRecords.map(record => (
+                            employeeDtrRecords.map((record) => (
                               <tr key={record.id}>
-                                <td>{new Date(record.date).toLocaleDateString()}</td>
-                                <td>{record.am_in ? new Date(record.am_in).toLocaleTimeString() : '--'}</td>
-                                <td>{record.pm_out ? new Date(record.pm_out).toLocaleTimeString() : '--'}</td>
+                                <td>{formatDateShort(record.date)}</td>
+                                <td>{formatTime12h(record.am_in)}</td>
+                                <td>{formatTime12h(record.pm_out)}</td>
                                 <td>{record.total_hours || '0.00'}</td>
                                 <td>${record.earnings || '0.00'}</td>
                               </tr>
                             ))
                           ) : (
                             <tr>
-                              <td colSpan="5" className="empty-cell">No DTR records found.</td>
+                              <td colSpan="5" className="empty-cell">
+                                No DTR records found.
+                              </td>
                             </tr>
                           )}
                         </tbody>
@@ -1180,4 +1602,3 @@ const EmployeeManagement = () => {
 };
 
 export default EmployeeManagement;
-

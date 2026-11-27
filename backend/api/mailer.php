@@ -1,15 +1,10 @@
 <?php
-// send_email.php
-header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Methods: POST, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
+// backend/api/mailer.php
+require_once '../config/cors.php';
+require_once '../config/database.php';
+require_once '../config/logger.php';
+require_once __DIR__ . '/EmailPdfGenerator.php';
 header("Content-Type: application/json");
-
-// Handle preflight OPTIONS request
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit;
-}
 
 // Require PHPMailer (Manual Installation from GitHub)
 // require '../vendor/autoload.php'; // (Commented out Composer)
@@ -26,7 +21,7 @@ use PHPMailer\PHPMailer\Exception;
 // - Gmail accounts: use smtp.gmail.com with a Google App Password
 $senderCredentials = [
     'seth.itcreative@impactproph.com' => [
-        'password' => 'crty ovbj jlet rcyj',
+        'password' => 'rbao wzbs fdmq txgq',
         'host'     => 'smtp.gmail.com',  // Google Workspace account
         'port'     => 465,
         'secure'   => PHPMailer::ENCRYPTION_SMTPS,
@@ -38,7 +33,7 @@ $senderCredentials = [
         'secure'   => PHPMailer::ENCRYPTION_SMTPS,
     ],
     'finance@corerxreturns.com' => [
-        'password' => 'tozj tvvr tyfp gynq',
+        'password' => 'ylex sepb djus vmqv',
         'host'     => 'smtp.gmail.com',  // Google Workspace account
         'port'     => 465,
         'secure'   => PHPMailer::ENCRYPTION_SMTPS,
@@ -60,15 +55,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $from_email = $_POST['from_email'] ?? '';
-    $recipient = $_POST['recipient'] ?? '';
-    $subject = $_POST['subject'] ?? '';
+    $from_email = trim($_POST['from_email'] ?? '');
+    $recipient = trim($_POST['recipient'] ?? '');
+    $subject = trim($_POST['subject'] ?? '');
     $message = $_POST['message'] ?? '';
+    $sent_by = isset($_POST['user_id']) && is_numeric($_POST['user_id']) ? (int)$_POST['user_id'] : null;
 
     if (empty($recipient) || empty($subject) || empty($message) || empty($from_email)) {
         echo json_encode(["status" => "error", "message" => "All fields including from_email are required."]);
         exit;
     }
+
+    $recipientList = array_values(array_filter(array_map('trim', explode(',', $recipient))));
+    if (empty($recipientList)) {
+        echo json_encode(["status" => "error", "message" => "Please provide at least one valid recipient email."]);
+        exit;
+    }
+    foreach ($recipientList as $addr) {
+        if (!filter_var($addr, FILTER_VALIDATE_EMAIL)) {
+            echo json_encode(["status" => "error", "message" => "Invalid recipient email address: {$addr}"]);
+            exit;
+        }
+    }
+    $normalizedRecipient = implode(', ', $recipientList);
 
     // Check if the requested sender exists in our configuration
     if (!array_key_exists($from_email, $senderCredentials)) {
@@ -84,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $hasAttachment = false;
     $attachmentName = '';
+    $fileTmpPath = '';
 
     // Handle File Uploads (Attachments)
     if (isset($_FILES['attachment']) && $_FILES['attachment']['error'] === UPLOAD_ERR_OK) {
@@ -102,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // Configure PHPMailer to send the email using Gmail SMTP (since you are using @gmail.com accounts).
+    // Configure PHPMailer to send the email using SMTP.
     $mail = new PHPMailer(true);
 
     try {
@@ -117,7 +127,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Recipients
         $mail->setFrom($from_email, 'EMS System');            // Dynamically set From Address
-        $mail->addAddress($recipient);                        // Add a recipient
+        foreach ($recipientList as $addr) {
+            $mail->addAddress($addr);                         // Add each recipient
+        }
 
         // Attachments
         if ($hasAttachment) {
@@ -215,15 +227,136 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ";
 
         $mail->Body    = $htmlTemplate;
-        $mail->AltBody = $message;
+        $mail->AltBody = trim(strip_tags($message));
 
         $mail->send();
-        
+
+        // Archive sent email as PDF to file directory (backend/uploads/sent_emails/YYYY/MM/)
+        $savedEmailId = null;
+        $folderPath = date('Y/m');
+        $archived = false;
+        try {
+            $baseSentDir = __DIR__ . '/../uploads/sent_emails';
+            $monthDir = $baseSentDir . '/' . $folderPath;
+            if (!file_exists($monthDir)) {
+                mkdir($monthDir, 0777, true);
+            }
+
+            $fileBase = 'email_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4));
+
+            $attRelPath = null;
+            $attSize = 0;
+            if ($hasAttachment && !empty($fileTmpPath)) {
+                $attDir = $monthDir . '/attachments';
+                if (!file_exists($attDir)) {
+                    mkdir($attDir, 0777, true);
+                }
+                $safeAttName = preg_replace('/[^a-zA-Z0-9._-]/', '_', basename($attachmentName));
+                $attRelPath = $folderPath . '/attachments/' . $fileBase . '_' . $safeAttName;
+                $attDest = $baseSentDir . '/' . $attRelPath;
+                if (@move_uploaded_file($fileTmpPath, $attDest) || @copy($fileTmpPath, $attDest)) {
+                    $attSize = (int)@filesize($attDest);
+                } else {
+                    $attRelPath = null;
+                }
+            }
+
+            $pdfRelPath = $folderPath . '/' . $fileBase . '.pdf';
+            $pdfBinary = EmailPdfGenerator::renderEmail([
+                'from_email'      => $from_email,
+                'recipient'       => $normalizedRecipient,
+                'subject'         => $subject,
+                'message_html'    => $messageHtml,
+                'sent_at'         => date('M d, Y h:i A'),
+                'attachment_name' => $hasAttachment ? $attachmentName : '',
+                'attachment_size' => $attSize,
+                'logo_path'       => file_exists($logoPath) ? $logoPath : '',
+            ]);
+            file_put_contents($baseSentDir . '/' . $pdfRelPath, $pdfBinary);
+
+            $fileSize = file_exists($baseSentDir . '/' . $pdfRelPath)
+                ? (int)filesize($baseSentDir . '/' . $pdfRelPath)
+                : strlen($pdfBinary);
+
+            $plainText = trim(preg_replace('/\s+/', ' ', strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>', '</div>'], "\n", $messageHtml))));
+
+            $conn->exec("
+                CREATE TABLE IF NOT EXISTS sent_emails (
+                    id INT(11) NOT NULL AUTO_INCREMENT,
+                    sent_by INT(11) NULL,
+                    from_email VARCHAR(255) NOT NULL,
+                    recipient TEXT NOT NULL,
+                    subject VARCHAR(500) NOT NULL,
+                    message_html MEDIUMTEXT NULL,
+                    message_text MEDIUMTEXT NULL,
+                    folder_path VARCHAR(100) NOT NULL,
+                    pdf_file_path VARCHAR(500) NULL,
+                    html_file_path VARCHAR(500) NULL,
+                    eml_file_path VARCHAR(500) NULL,
+                    file_size INT(11) NOT NULL DEFAULT 0,
+                    attachment_name VARCHAR(255) NULL,
+                    attachment_path VARCHAR(500) NULL,
+                    attachment_size INT(11) NOT NULL DEFAULT 0,
+                    status VARCHAR(50) NOT NULL DEFAULT 'sent',
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id),
+                    KEY idx_sent_emails_folder (folder_path),
+                    KEY idx_sent_emails_created (created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+            ");
+
+            try {
+                $conn->exec("ALTER TABLE sent_emails ADD COLUMN pdf_file_path VARCHAR(500) NULL AFTER folder_path");
+            } catch (Throwable $colEx) {}
+
+            $insertStmt = $conn->prepare("
+                INSERT INTO sent_emails (
+                    sent_by, from_email, recipient, subject, message_html, message_text,
+                    folder_path, pdf_file_path, html_file_path, eml_file_path, file_size,
+                    attachment_name, attachment_path, attachment_size, status
+                ) VALUES (
+                    :sent_by, :from_email, :recipient, :subject, :message_html, :message_text,
+                    :folder_path, :pdf_file_path, NULL, NULL, :file_size,
+                    :attachment_name, :attachment_path, :attachment_size, 'sent'
+                )
+            ");
+            $insertStmt->execute([
+                ':sent_by'         => $sent_by,
+                ':from_email'      => $from_email,
+                ':recipient'       => $normalizedRecipient,
+                ':subject'         => $subject,
+                ':message_html'    => $htmlTemplate,
+                ':message_text'    => $plainText,
+                ':folder_path'     => $folderPath,
+                ':pdf_file_path'   => $pdfRelPath,
+                ':file_size'       => $fileSize,
+                ':attachment_name' => $hasAttachment ? $attachmentName : null,
+                ':attachment_path' => $attRelPath,
+                ':attachment_size' => $attSize,
+            ]);
+            $savedEmailId = (int)$conn->lastInsertId();
+            $archived = true;
+
+            if ($sent_by) {
+                logAction(
+                    $conn,
+                    $sent_by,
+                    'SEND_EMAIL',
+                    "Sent email from {$from_email} to {$normalizedRecipient} (Subject: {$subject})"
+                );
+            }
+        } catch (Throwable $archiveEx) {
+            error_log("Failed to archive sent email: " . $archiveEx->getMessage());
+        }
+
         echo json_encode([
-            "status" => "success", 
+            "status" => "success",
             "message" => "Email has been sent successfully.",
+            "archived" => $archived,
+            "saved_email_id" => $savedEmailId,
+            "folder_path" => $folderPath,
             "details" => [
-                "to" => $recipient,
+                "to" => $normalizedRecipient,
                 "subject" => $subject,
                 "has_attachment" => $hasAttachment,
                 "attachment_name" => $attachmentName

@@ -79,8 +79,8 @@ export const NotificationProvider = ({ children }) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             user_id: user.id,
-            type: notification.type || 'info',
-            message: notification.message
+            type: notifObj.type || 'info',
+            message: notifObj.message
           })
         });
         const data = await res.json();
@@ -93,8 +93,8 @@ export const NotificationProvider = ({ children }) => {
           const newDbNotif = {
             id: data.id,
             user_id: user.id,
-            type: notification.type || 'info',
-            message: notification.message,
+            type: notifObj.type || 'info',
+            message: notifObj.message,
             is_read: 0,
             created_at: new Date().toISOString()
           };
@@ -221,14 +221,14 @@ export const NotificationProvider = ({ children }) => {
       {toasts.length > 0 && (
         <div className="toast-container">
           {toasts.map(toast => (
-            <div key={`toast-${toast.id}`} className={`toast-message glass border-${toast.type || 'success'}`}>
+            <div key={`toast-${toast.id}`} className={`toast-message border-${toast.type || 'success'}`} role="status" aria-live="polite">
               <div className={`toast-icon bg-${toast.type || 'success'}`}>
                 {toast.type === 'error' ? '✕' : toast.type === 'warning' ? '!' : '✓'}
               </div>
               <div className="toast-content">
                 {toast.message}
               </div>
-              <button className="toast-close" onClick={() => removeToast(toast.id)}>✕</button>
+              <button type="button" className="toast-close" onClick={() => removeToast(toast.id)} aria-label="Dismiss notification">✕</button>
             </div>
           ))}
         </div>

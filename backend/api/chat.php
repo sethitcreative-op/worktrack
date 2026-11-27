@@ -40,6 +40,50 @@ if(isset($data->action)) {
         echo json_encode(["status" => "success", "data" => $counts]);
         exit;
     }
+
+    if($data->action === 'get_conversations') {
+        $user_id = intval($data->user_id ?? 0);
+        if (!$user_id) {
+            echo json_encode(["status" => "success", "data" => []]);
+            exit;
+        }
+        $query = "
+            SELECT
+                CASE WHEN m.sender_id = :uid1 THEN m.receiver_id ELSE m.sender_id END AS partner_id,
+                m.message AS last_message,
+                m.sender_id AS last_sender_id,
+                m.created_at AS last_created_at,
+                m.is_edited AS last_is_edited,
+                COALESCE(u.unread_count, 0) AS unread_count
+            FROM chat_messages m
+            INNER JOIN (
+                SELECT
+                    CASE WHEN sender_id = :uid2 THEN receiver_id ELSE sender_id END AS pid,
+                    MAX(id) AS max_id
+                FROM chat_messages
+                WHERE sender_id = :uid3 OR receiver_id = :uid4
+                GROUP BY pid
+            ) latest ON m.id = latest.max_id
+            LEFT JOIN (
+                SELECT sender_id, COUNT(*) AS unread_count
+                FROM chat_messages
+                WHERE receiver_id = :uid5 AND is_read = 0
+                GROUP BY sender_id
+            ) u ON u.sender_id = latest.pid
+            ORDER BY m.created_at DESC
+        ";
+        $stmt = $conn->prepare($query);
+        $stmt->execute([
+            ':uid1' => $user_id,
+            ':uid2' => $user_id,
+            ':uid3' => $user_id,
+            ':uid4' => $user_id,
+            ':uid5' => $user_id,
+        ]);
+        $conversations = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        echo json_encode(["status" => "success", "data" => $conversations]);
+        exit;
+    }
     
     if($data->action === 'mark_read') {
         $user_id = $data->user_id;

@@ -323,6 +323,64 @@ try {
             } catch (Throwable $e) {}
         }
 
+        // ── Recalculate recent non-manual Timed records using exact inputted times (no 0.5h rounding) ──
+        try {
+            $manual_clause = $has_manual ? "AND (a.is_manual IS NULL OR a.is_manual = 0)" : "";
+            $type_clause = $has_emp_type ? "AND (u.employee_type IS NULL OR u.employee_type != 'Fixed')" : "";
+            $has_ot_rate = tableHasColumn($conn, 'users', 'ot_rate');
+            $ot_expr = $has_ot_rate ? "IF(u.ot_rate > 0, u.ot_rate, u.hourly_rate)" : "u.hourly_rate";
+
+            $recalc_stmt = $conn->prepare("
+                UPDATE attendance a
+                JOIN users u ON a.user_id = u.id
+                SET a.total_hours = ROUND(
+                        GREATEST(0, (TIMESTAMPDIFF(SECOND, a.am_in, a.pm_out) / 3600) -
+                            CASE
+                                WHEN a.am_out > '2000-01-01' AND a.pm_in > '2000-01-01' THEN
+                                    GREATEST(0.5, TIMESTAMPDIFF(SECOND, a.am_out, a.pm_in) / 3600)
+                                ELSE
+                                    IF(TIMESTAMPDIFF(SECOND, a.am_in, a.pm_out) / 3600 > 5, 0.5, 0.0)
+                            END
+                        ), 2),
+                    a.earnings = ROUND(
+                        IF(
+                            ROUND(GREATEST(0, (TIMESTAMPDIFF(SECOND, a.am_in, a.pm_out) / 3600) -
+                                CASE
+                                    WHEN a.am_out > '2000-01-01' AND a.pm_in > '2000-01-01' THEN
+                                        GREATEST(0.5, TIMESTAMPDIFF(SECOND, a.am_out, a.pm_in) / 3600)
+                                    ELSE
+                                        IF(TIMESTAMPDIFF(SECOND, a.am_in, a.pm_out) / 3600 > 5, 0.5, 0.0)
+                                END
+                            ), 2) > 8,
+                            (8 * u.hourly_rate) + ((
+                                ROUND(GREATEST(0, (TIMESTAMPDIFF(SECOND, a.am_in, a.pm_out) / 3600) -
+                                    CASE
+                                        WHEN a.am_out > '2000-01-01' AND a.pm_in > '2000-01-01' THEN
+                                            GREATEST(0.5, TIMESTAMPDIFF(SECOND, a.am_out, a.pm_in) / 3600)
+                                        ELSE
+                                            IF(TIMESTAMPDIFF(SECOND, a.am_in, a.pm_out) / 3600 > 5, 0.5, 0.0)
+                                    END
+                                ), 2) - 8
+                            ) * {$ot_expr}),
+                            ROUND(GREATEST(0, (TIMESTAMPDIFF(SECOND, a.am_in, a.pm_out) / 3600) -
+                                CASE
+                                    WHEN a.am_out > '2000-01-01' AND a.pm_in > '2000-01-01' THEN
+                                        GREATEST(0.5, TIMESTAMPDIFF(SECOND, a.am_out, a.pm_in) / 3600)
+                                    ELSE
+                                        IF(TIMESTAMPDIFF(SECOND, a.am_in, a.pm_out) / 3600 > 5, 0.5, 0.0)
+                                END
+                            ), 2) * u.hourly_rate
+                        ), 2)
+                WHERE a.date >= DATE_SUB(:server_date, INTERVAL 30 DAY)
+                  AND a.am_in IS NOT NULL AND a.am_in > '2000-01-01'
+                  AND a.pm_out IS NOT NULL AND a.pm_out > '2000-01-01'
+                  AND a.status IN ('Present', 'Missing Timeout')
+                  {$manual_clause}
+                  {$type_clause}
+            ");
+            $recalc_stmt->execute([':server_date' => $server_date]);
+        } catch (Throwable $e) {}
+
         // ── 2. Auto-mark Absent for ALL past days (Mon–Sun) with no clock-in ──
         try {
             $allUsersStmt = $conn->prepare("SELECT id, DATE(created_at) as joined_date FROM users");

@@ -43,6 +43,8 @@ const Login = () => {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    setError('');
+    setShowForgotMsg(false);
     setIsLoading(true);
 
     try {
@@ -88,11 +90,12 @@ const Login = () => {
         } else {
           navigate('/dtr');
         }
-        setError(response.data?.message || 'Invalid response from server. Check backend connection.');
+      } else {
+        setError(response.data?.message || 'Invalid credentials. Please try again.');
         setIsLoading(false);
       }
     } catch (err) {
-      setError('Connection to backend failed. Make sure your local server is running.');
+      setError(err.response?.data?.message || 'Connection to backend failed. Make sure your local server is running.');
       setIsLoading(false);
     }
   };

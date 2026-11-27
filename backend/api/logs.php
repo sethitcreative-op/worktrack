@@ -25,7 +25,7 @@ if ($method === 'GET') {
     $action_filter = isset($_GET['action']) ? $_GET['action'] : '';
     $user_filter = isset($_GET['user_id']) ? $_GET['user_id'] : '';
     
-    $query = "SELECT l.*, u.full_name as user_name FROM system_logs l LEFT JOIN users u ON l.user_id = u.id";
+    $query = "SELECT l.*, TRIM(u.full_name) as user_name FROM system_logs l LEFT JOIN users u ON l.user_id = u.id";
     $conditions = [];
     $params = [];
     
@@ -52,6 +52,44 @@ if ($method === 'GET') {
     
     $stmt->execute();
     $logs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // Build user ID -> name lookup so legacy descriptions referencing "user ID X" / "Employee ID X" show names too
+    $userNamesById = [];
+    try {
+        $userStmt = $conn->query("SELECT id, TRIM(full_name) AS full_name FROM users");
+        foreach ($userStmt->fetchAll(PDO::FETCH_ASSOC) as $uRow) {
+            if (!empty($uRow['full_name'])) {
+                $userNamesById[(string)$uRow['id']] = $uRow['full_name'];
+            }
+        }
+    } catch (Throwable $e) {
+        // Non-fatal: fall back to raw descriptions
+    }
+
+    foreach ($logs as &$log) {
+        if (!empty($log['user_name'])) {
+            $log['user_name'] = trim($log['user_name']);
+        }
+        $desc = (string)($log['description'] ?? '');
+        $desc = preg_replace('/\s+/', ' ', trim($desc));
+        $desc = str_replace(' .', '.', $desc);
+        $desc = str_replace(
+            ['permanent_delete', 'soft_delete'],
+            ['permanent delete', 'soft delete'],
+            $desc
+        );
+        if (!empty($userNamesById)) {
+            $desc = preg_replace_callback('/\b(user|Employee) ID (\d+)\b/', function ($m) use ($userNamesById) {
+                $id = $m[2];
+                if (isset($userNamesById[$id])) {
+                    return $userNamesById[$id] . " (ID: {$id})";
+                }
+                return $m[0];
+            }, $desc);
+        }
+        $log['description'] = $desc;
+    }
+    unset($log);
     
     echo json_encode(["status" => "success", "data" => $logs]);
 } elseif ($method === 'POST') {

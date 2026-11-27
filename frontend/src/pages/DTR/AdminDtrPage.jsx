@@ -3,7 +3,7 @@ import SummaryDetailModal from './SummaryDetailModal';
 import axios from 'axios';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Download, CheckCircle, Clock, Filter, Settings, Calendar as CalendarIcon, ChevronDown, CalendarDays, Users, ListFilter, Edit, Trash2, Plus, X, RotateCcw, Search } from 'lucide-react';
+import { Download, CheckCircle, Clock, Filter, Settings, Calendar as CalendarIcon, ChevronDown, CalendarDays, Users, ListFilter, Edit, Trash2, Plus, X, RotateCcw, Search, DollarSign, TrendingUp } from 'lucide-react';
 import { useNotification } from '../../context/NotificationContext';
 import './AdminDtrPage.css';
 import API_BASE from '../../config/api';
@@ -174,15 +174,15 @@ const AdminDtrPage = () => {
     return result;
   };
 
-  // Helper: format decimal hours (e.g. 8.5) to "Xhrs Ymins"
+  // Helper: format decimal hours (e.g. 8.5) to "HH:MM"
   const formatHoursDuration = (decimalHours) => {
     const val = parseFloat(decimalHours);
-    if (!val || isNaN(val) || val === 0) return '0hrs 0mins';
+    if (!val || isNaN(val) || val === 0) return '00:00';
     const totalMinutes = Math.round(val * 60);
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
 
-    return `${hours}hrs ${minutes}mins`;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
   };
 
   // Advanced Export State (Admin Only)
@@ -349,7 +349,7 @@ const AdminDtrPage = () => {
       const res = await axios.get(`${API_BASE}/dtr.php?action=get_overtime`);
       let data = res.data;
       if (typeof data === 'string') {
-        try { data = JSON.parse(data); } catch (e) {}
+        try { data = JSON.parse(data); } catch (e) { }
       }
       if (data?.status === 'success' && Array.isArray(data.data)) {
         setOvertimeRecords(data.data || []);
@@ -385,9 +385,9 @@ const AdminDtrPage = () => {
 
   const getEmployeeDailyOvertimeForWeek = (userId, weekStartStr) => {
     if (!userId || !weekStartStr) return 0;
-    const matchingDays = overtimeRecords.filter(r => 
-      String(r.user_id) === String(userId) && 
-      r.period_type === 'day' && 
+    const matchingDays = overtimeRecords.filter(r =>
+      String(r.user_id) === String(userId) &&
+      r.period_type === 'day' &&
       dayBelongsToWeek(r.period_value, weekStartStr)
     );
     return matchingDays.reduce((sum, r) => sum + (parseFloat(r.ot_amount) || 0), 0);
@@ -395,9 +395,9 @@ const AdminDtrPage = () => {
 
   const getDirectOvertime = (userId, filterType = dtrFilterType, filterVal = dtrFilterValue) => {
     if (!userId || !filterVal) return 0;
-    const rec = overtimeRecords.find(r => 
-      String(r.user_id) === String(userId) && 
-      r.period_type === filterType && 
+    const rec = overtimeRecords.find(r =>
+      String(r.user_id) === String(userId) &&
+      r.period_type === filterType &&
       r.period_value === filterVal
     );
     return rec ? parseFloat(rec.ot_amount || 0) : 0;
@@ -405,48 +405,48 @@ const AdminDtrPage = () => {
 
   const getEmployeeOvertime = (userId, filterType = dtrFilterType, filterVal = dtrFilterValue) => {
     if (!userId || !filterVal) return 0;
-    
+
     if (filterType === 'day') {
       const rec = overtimeRecords.find(r => String(r.user_id) === String(userId) && r.period_type === 'day' && r.period_value === filterVal);
       return rec ? parseFloat(rec.ot_amount || 0) : 0;
     }
-    
+
     if (filterType === 'week') {
       const rec = overtimeRecords.find(r => String(r.user_id) === String(userId) && r.period_type === 'week' && r.period_value === filterVal);
       const weeklyDirect = rec ? parseFloat(rec.ot_amount || 0) : 0;
       const dailySum = getEmployeeDailyOvertimeForWeek(userId, filterVal);
       return weeklyDirect + dailySum;
     }
-    
+
     if (filterType === 'month') {
       const monthPrefix = filterVal ? filterVal.slice(0, 7) : '';
       // Sum all weekly OT for weeks that fall in this month
-      const matchingWeeks = overtimeRecords.filter(r => 
-        String(r.user_id) === String(userId) && 
-        r.period_type === 'week' && 
+      const matchingWeeks = overtimeRecords.filter(r =>
+        String(r.user_id) === String(userId) &&
+        r.period_type === 'week' &&
         weekBelongsToMonth(r.period_value, monthPrefix)
       );
       const totalWeeklyOT = matchingWeeks.reduce((sum, r) => sum + (parseFloat(r.ot_amount) || 0), 0);
-      
-      const matchingDays = overtimeRecords.filter(r => 
-        String(r.user_id) === String(userId) && 
-        r.period_type === 'day' && 
+
+      const matchingDays = overtimeRecords.filter(r =>
+        String(r.user_id) === String(userId) &&
+        r.period_type === 'day' &&
         r.period_value.startsWith(monthPrefix)
       );
       const totalDayOT = matchingDays.reduce((sum, r) => sum + (parseFloat(r.ot_amount) || 0), 0);
-      
+
       return totalWeeklyOT + totalDayOT;
     }
 
     if (filterType === 'year' || filterType === 'yearly') {
       const yearPrefix = filterVal ? filterVal.slice(0, 4) : '';
-      const matching = overtimeRecords.filter(r => 
-        String(r.user_id) === String(userId) && 
+      const matching = overtimeRecords.filter(r =>
+        String(r.user_id) === String(userId) &&
         r.period_value.startsWith(yearPrefix)
       );
       return matching.reduce((sum, r) => sum + (parseFloat(r.ot_amount) || 0), 0);
     }
-    
+
     const rec = overtimeRecords.find(r => String(r.user_id) === String(userId) && r.period_value === filterVal);
     return rec ? parseFloat(rec.ot_amount || 0) : 0;
   };
@@ -454,7 +454,7 @@ const AdminDtrPage = () => {
   const handleSaveOvertime = async (userId, periodType, periodVal, amountStr) => {
     const amt = parseFloat(amountStr) || 0;
     if (amt < 0) return;
-    
+
     try {
       const res = await axios.post(`${API_BASE}/dtr.php`, {
         action: 'save_overtime',
@@ -464,7 +464,7 @@ const AdminDtrPage = () => {
         ot_amount: amt,
         modifier_id: user?.id || 1
       });
-      
+
       if (res.data.status === 'success') {
         setOvertimeRecords(prev => {
           const filtered = prev.filter(r => !(String(r.user_id) === String(userId) && r.period_type === periodType && r.period_value === periodVal));
@@ -551,7 +551,7 @@ const AdminDtrPage = () => {
       const res = await axios.get(`${API_BASE}/employees.php?action=list`);
       let data = res.data;
       if (typeof data === 'string') {
-        try { data = JSON.parse(data); } catch (e) {}
+        try { data = JSON.parse(data); } catch (e) { }
       }
       if (data?.status === 'success' && Array.isArray(data.data)) {
         const nonAdmins = data.data.filter(u => u.role !== 'admin');
@@ -570,7 +570,7 @@ const AdminDtrPage = () => {
       const res = await axios.get(url);
       let data = res.data;
       if (typeof data === 'string') {
-        try { data = JSON.parse(data); } catch (e) {}
+        try { data = JSON.parse(data); } catch (e) { }
       }
       if (data?.status === 'success' && Array.isArray(data.data)) {
         setRecords(data.data);
@@ -842,8 +842,8 @@ const AdminDtrPage = () => {
       const parts = dtrFilterValue.split('-');
       if (parts.length === 3) {
         const d = new Date(parts[0], parts[1] - 1, parts[2]);
-          const dayName = d.toLocaleDateString('en-US', { weekday: 'long' });
-          days.push({ dateStr: dtrFilterValue, dayNum: parseInt(parts[2], 10), dayName });
+        const dayName = d.toLocaleDateString('en-US', { weekday: 'long' });
+        days.push({ dateStr: dtrFilterValue, dayNum: parseInt(parts[2], 10), dayName });
       }
     }
     return days;
@@ -1247,7 +1247,7 @@ const AdminDtrPage = () => {
             dayName: d.dayName,
             event: matchingScheduledEvent,
             eventTitle: matchingScheduledEvent?.title || 'Work Shift',
-            eventTime: (matchingScheduledEvent?.start_time && matchingScheduledEvent?.end_time) 
+            eventTime: (matchingScheduledEvent?.start_time && matchingScheduledEvent?.end_time)
               ? `${formatTime(matchingScheduledEvent.start_time, dayStr)} - ${formatTime(matchingScheduledEvent.end_time, dayStr)}`
               : 'Standard Shift',
             details: schedDetails,
@@ -1330,7 +1330,7 @@ const AdminDtrPage = () => {
     doc.setFontSize(24);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(30, 41, 59);
-    
+
     let reportTitle = "Weekly Payroll Report";
     if (exportType === 'monthly') reportTitle = "Monthly Payroll Report";
     else if (exportType === 'yearly') reportTitle = "Yearly Payroll Report";
@@ -1406,7 +1406,7 @@ const AdminDtrPage = () => {
       const rate = isFixed ? parseFloat(record.weekly_rate || 0) : parseFloat(record.hourly_rate || 0);
       const otRate = parseFloat(record.ot_rate || 0);
       const otHours = parseFloat(record.ot_hours || 0);
-      
+
       let deduction = 0;
       let earnings = 0;
       let workedStr = "";
@@ -1432,7 +1432,7 @@ const AdminDtrPage = () => {
       }
 
       grandTotalEarnings += earnings;
-      
+
       const fixedRateWithOt = rate + empManualOt;
 
       return [
@@ -1517,7 +1517,7 @@ const AdminDtrPage = () => {
     if (!usersToExport.includes('all')) {
       emps = employees.filter(e => usersToExport.includes(String(e.id)));
     }
-    
+
     // Filter by Category (Fixed vs Timed)
     emps = emps.filter(e => {
       const empType = e.employee_type || 'Timed';
@@ -1676,7 +1676,7 @@ const AdminDtrPage = () => {
           if (pdfColumns.amOut !== false) dailyRow.push(amOutVal);
           if (pdfColumns.pmIn !== false) dailyRow.push(pmInVal);
           if (pdfColumns.pmOut !== false) dailyRow.push(pmOutVal);
-          if (pdfColumns.totalHrs !== false) dailyRow.push(isSpecialStatus ? (displayStatus === 'LEAVE' ? '8hrs 0mins' : '---') : (hrs > 0 ? formatHoursDuration(hrs) : '0hrs 0mins'));
+          if (pdfColumns.totalHrs !== false) dailyRow.push(isSpecialStatus ? (displayStatus === 'LEAVE' ? '08:00' : '---') : (hrs > 0 ? formatHoursDuration(hrs) : '00:00'));
           if (pdfColumns.rate !== false) dailyRow.push(hourlyRate > 0 ? `$${hourlyRate.toFixed(2)}/hr` : '---');
           if (pdfColumns.earnings !== false) dailyRow.push(pay > 0 ? `$${pay.toFixed(2)}` : '---');
           tableRows.push(dailyRow);
@@ -2261,7 +2261,7 @@ const AdminDtrPage = () => {
         totalSalaryPay = (finalHrs * hourlyRate) + empManualOt;
       }
 
-      const hrsFormatted = finalHrs > 0 ? formatHoursDuration(finalHrs) : '0hrs 0mins';
+      const hrsFormatted = finalHrs > 0 ? formatHoursDuration(finalHrs) : '00:00';
       const payDetail = `Pay: $${totalSalaryPay.toFixed(2)}`;
 
       if (isFixedEmp) {
@@ -2350,9 +2350,10 @@ const AdminDtrPage = () => {
 
     const periodSlug = (dateValue || 'report').replace(/[^a-zA-Z0-9_-]/g, '_');
     if (empsToExport.length === 1) {
-      const empNameSlug = empsToExport[0].full_name.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const empName = (empsToExport[0].full_name || '').trim();
+      const empNameSlug = empName.replace(/[^a-zA-Z0-9_-]/g, '_');
       doc.save(`Attendance_Record_${empNameSlug}_${periodSlug}.pdf`);
-      logSystemAction('DOWNLOAD_ATTENDANCE', `Admin downloaded Attendance Record Punch PDF for ${empsToExport[0].full_name}.`);
+      logSystemAction('DOWNLOAD_ATTENDANCE', `Admin downloaded Attendance Record Punch PDF for ${empName}.`);
     } else {
       doc.save(`Report_Salary_Attendance_Punch_${periodSlug}.pdf`);
       logSystemAction('DOWNLOAD_PAYROLL', `Admin downloaded Report Salary Attendance Punch PDF.`);
@@ -2413,9 +2414,9 @@ const AdminDtrPage = () => {
     const dataKeys = [];
 
     if (exportType === 'monthly' || exportType === 'yearly') {
-        tableColumn.push("NAME", "RATE");
-        dataKeys.push("full_name", "rate_display");
-      } else {
+      tableColumn.push("NAME", "RATE");
+      dataKeys.push("full_name", "rate_display");
+    } else {
       if (pdfColumns.name) { tableColumn.push("NAME"); dataKeys.push("full_name"); }
       tableColumn.push("DATE"); dataKeys.push("date");
 
@@ -2713,10 +2714,10 @@ const AdminDtrPage = () => {
                   type="button"
                   className="toolbar-export-btn"
                   onClick={() => setShowExportCenter(true)}
-                  title="Open Export Report Settings"
+                  title="Open Attendance and Payroll Management"
                 >
                   <Settings size={15} strokeWidth={2} />
-                  <span>Export Report Setting</span>
+                  <span>Attendance and Payroll Management</span>
                 </button>
               </>
             )}
@@ -2808,7 +2809,7 @@ const AdminDtrPage = () => {
                             setTableFilterUser(emp.id);
                           }}
                         >
-                          <div className="dtr-directory-avatar">
+                          <div className={`dtr-directory-avatar ${isFixedEmp ? 'dtr-directory-avatar--fixed' : 'dtr-directory-avatar--timed'}`}>
                             {getInitials(emp.full_name)}
                           </div>
                           <div className="dtr-directory-item-info">
@@ -2819,12 +2820,12 @@ const AdminDtrPage = () => {
                               </span>
                             </div>
                             <div className="dtr-directory-item-sub">
-                              <span>ID: {emp.employee_id || emp.id}</span>
+                              <span className="dtr-directory-id">#{emp.employee_id || emp.id}</span>
                               <span className="dtr-directory-dot">&bull;</span>
-                              <span className="dtr-directory-stat-badge">
+                              <span className={`dtr-directory-stat-badge ${isFixedEmp ? 'dtr-directory-stat-badge--fixed' : ''}`}>
                                 {isFixedEmp
                                   ? `${summary.daysWorked}/5 days`
-                                  : (summary.totalHrs > 0 ? formatHoursDuration(summary.totalHrs) : '0h 00m')}
+                                  : (summary.totalHrs > 0 ? formatHoursDuration(summary.totalHrs) : '00:00')}
                               </span>
                             </div>
                           </div>
@@ -2840,7 +2841,10 @@ const AdminDtrPage = () => {
             <div className="dtr-period-summary-card">
               <div className="dtr-period-summary-header">
                 <span className="dtr-period-summary-title">
-                  <Clock size={15} /> Period Summary
+                  <span className="dtr-period-title-icon">
+                    <Clock size={14} />
+                  </span>
+                  Period Summary
                 </span>
                 <span className="dtr-period-scope-pill" title={displayUser ? displayUser.full_name : 'All Employees'}>
                   {displayUser ? displayUser.full_name : 'All Employees'}
@@ -2848,44 +2852,59 @@ const AdminDtrPage = () => {
               </div>
 
               <div className="dtr-period-summary-body">
-                <div className="dtr-period-meta-row">
+                <div className="dtr-period-meta-chip">
                   <CalendarDays size={13} />
-                  <span>{periodSummary.periodLabel || 'Current Period'}</span>
+                  <span className="dtr-period-meta-date">{periodSummary.periodLabel || 'Current Period'}</span>
                   <span className="dtr-period-meta-sep">&bull;</span>
-                  <span>
+                  <span className="dtr-period-meta-count">
                     {displayUser
                       ? `${displayUser.employee_type || 'Timed'}`
                       : `${periodSummary.timedCount} Timed, ${periodSummary.fixedCount} Fixed`}
                   </span>
                 </div>
 
-                <div className="dtr-period-metrics-grid">
-                  <div className="dtr-period-metric">
-                    <span className="dtr-period-metric-label">Total Hours</span>
-                    <span className="dtr-period-metric-value">
-                      {periodSummary.totalHours > 0 ? formatHoursDuration(periodSummary.totalHours) : '0hrs 0mins'}
+                {/* Featured Payroll Hero Banner */}
+                <div className="dtr-period-hero">
+                  <div className="dtr-period-hero-top">
+                    <span className="dtr-period-hero-label">
+                      <DollarSign size={12} /> Est. Payroll
+                    </span>
+                    <span className="dtr-period-ot-pill" title="Total Overtime">
+                      <TrendingUp size={11} /> OT: ${periodSummary.totalOvertime.toFixed(2)}
                     </span>
                   </div>
+                  <div className="dtr-period-hero-value">
+                    ${periodSummary.totalPayroll.toFixed(2)}
+                  </div>
+                </div>
+
+                {/* Compact 2-Column Stat Strip */}
+                <div className="dtr-period-metrics-grid">
                   <div className="dtr-period-metric">
-                    <span className="dtr-period-metric-label">
-                      {displayUser ? 'Days Worked' : 'With Logs'}
+                    <div className="dtr-period-metric-head">
+                      <span className="dtr-period-metric-icon dtr-period-metric-icon--blue">
+                        <Clock size={12} />
+                      </span>
+                      <span className="dtr-period-metric-label">Total Hours</span>
+                    </div>
+                    <span className="dtr-period-metric-value">
+                      {periodSummary.totalHours > 0 ? formatHoursDuration(periodSummary.totalHours) : '00:00'}
                     </span>
+                  </div>
+
+                  <div className="dtr-period-metric">
+                    <div className="dtr-period-metric-head">
+                      <span className="dtr-period-metric-icon dtr-period-metric-icon--emerald">
+                        <CheckCircle size={12} />
+                      </span>
+                      <span className="dtr-period-metric-label">
+                        {displayUser ? 'Days Worked' : 'With Logs'}
+                      </span>
+                    </div>
                     <span className="dtr-period-metric-value">
                       {displayUser
                         ? `${periodSummary.totalDaysWorked} / ${filteredDays.length} days`
                         : `${periodSummary.employeesWithLogs} / ${displayedEmployees.length} emp`}
-                    </span>
-                  </div>
-                  <div className="dtr-period-metric">
-                    <span className="dtr-period-metric-label">Overtime ($)</span>
-                    <span className="dtr-period-metric-value">
-                      ${periodSummary.totalOvertime.toFixed(2)}
-                    </span>
-                  </div>
-                  <div className="dtr-period-metric dtr-period-metric--highlight">
-                    <span className="dtr-period-metric-label">Est. Payroll</span>
-                    <span className="dtr-period-metric-value">
-                      ${periodSummary.totalPayroll.toFixed(2)}
                     </span>
                   </div>
                 </div>
@@ -3033,13 +3052,13 @@ const AdminDtrPage = () => {
                                   <th colSpan={2} style={{ minWidth: '160px', textAlign: 'center' }}>PM</th>
                                 </>
                               )}
-                              <th rowSpan={2} style={{ width: '110px' }}>
+                              <th rowSpan={2} style={{ width: isFixedEmp ? '105px' : '125px' }}>
                                 {isFixedEmp ? 'RATE' : 'TOTAL HRS'}
                               </th>
-                              {!isFixedEmp && <th rowSpan={2} style={{ width: '100px' }}>RATE/HR</th>}
-                              {isFixedEmp && <th rowSpan={2} style={{ width: '100px', textAlign: 'center' }}>HOURS</th>}
-                              <th rowSpan={2} style={{ width: '130px' }}>STATUS</th>
-                              <th rowSpan={2} style={{ width: '100px', textAlign: 'center' }}>ACTIONS</th>
+                              {!isFixedEmp && <th rowSpan={2} style={{ width: '90px' }}>RATE/HR</th>}
+                              {isFixedEmp && <th rowSpan={2} style={{ width: '125px', textAlign: 'center' }}>HOURS</th>}
+                              <th rowSpan={2} style={{ width: '140px' }}>STATUS</th>
+                              <th rowSpan={2} style={{ width: '95px', textAlign: 'center' }}>ACTIONS</th>
                             </tr>
                             <tr>
                               {!isFixedEmp && (
@@ -3138,14 +3157,14 @@ const AdminDtrPage = () => {
                                             </td>
                                           </>
                                         )}
-                                        <td style={{ fontWeight: 600, color: 'var(--primary)' }}>
+                                        <td style={{ fontWeight: 600, color: 'var(--primary)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                                           {isFixedEmp
                                             ? (rate ? `$${rate.toFixed(2)}` : '---')
                                             : ((displayStatus === 'LEAVE' || displayStatus === 'APPROVED LEAVE') ? '8h' : (isSpecialStatus ? '---' : (hrs ? formatHoursDuration(hrs) : '---')))}
                                         </td>
-                                        {!isFixedEmp && <td>{rate ? `$${rate.toFixed(2)}` : '---'}</td>}
+                                        {!isFixedEmp && <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{rate ? `$${rate.toFixed(2)}` : '---'}</td>}
                                         {isFixedEmp && (
-                                          <td style={{ fontWeight: 600, color: 'var(--text-main)', textAlign: 'center' }}>
+                                          <td style={{ fontWeight: 600, color: 'var(--text-main)', textAlign: 'center', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                                             {hrs > 0 ? formatHoursDuration(hrs) : '---'}
                                           </td>
                                         )}
@@ -3181,10 +3200,10 @@ const AdminDtrPage = () => {
                                     return (
                                       <tr className="grand-total-row">
                                         <td colSpan={5} style={{ textAlign: 'right', paddingRight: '24px', fontWeight: 800 }}>GRAND TOTAL</td>
-                                        <td style={{ color: 'var(--primary)', fontWeight: 800, textAlign: 'center' }}>
+                                        <td style={{ color: 'var(--primary)', fontWeight: 800, textAlign: 'center', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                                           {isFixedEmp ? '' : (
-                                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}>
-                                              <span>{finalHrs > 0 ? formatHoursDuration(finalHrs) : '0hrs 0mins'}</span>
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', flexWrap: 'wrap', width: '100%' }}>
+                                              <span style={{ whiteSpace: 'nowrap' }}>{finalHrs > 0 ? formatHoursDuration(finalHrs) : '00:00'}</span>
                                               {isEdited && (
                                                 <span style={{ fontSize: '0.7rem', background: 'rgba(59, 130, 246, 0.15)', color: 'var(--primary)', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
                                                   Manual
@@ -3195,9 +3214,9 @@ const AdminDtrPage = () => {
                                         </td>
                                         {!isFixedEmp && <td></td>}
                                         {isFixedEmp && (
-                                          <td style={{ color: 'var(--primary)', fontWeight: 800, textAlign: 'center' }}>
-                                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}>
-                                              <span>{formatHoursDuration(finalHrs)}</span>
+                                          <td style={{ color: 'var(--primary)', fontWeight: 800, textAlign: 'center', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', flexWrap: 'wrap', width: '100%' }}>
+                                              <span style={{ whiteSpace: 'nowrap' }}>{formatHoursDuration(finalHrs)}</span>
                                               {isEdited && (
                                                 <span style={{ fontSize: '0.7rem', background: 'rgba(59, 130, 246, 0.15)', color: 'var(--primary)', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
                                                   Manual
@@ -3452,19 +3471,19 @@ const AdminDtrPage = () => {
                           { key: 'day', label: 'Day', defaultTrue: true },
                           ...(fixedReportCategory === 'Fixed'
                             ? [
-                                { key: 'logInRecord', label: 'Log In Record', defaultTrue: true },
-                                { key: 'daysWorked', label: 'Days Worked', defaultTrue: true },
-                                { key: 'totalRate', label: 'Total Rate', defaultTrue: true },
-                              ]
+                              { key: 'logInRecord', label: 'Log In Record', defaultTrue: true },
+                              { key: 'daysWorked', label: 'Days Worked', defaultTrue: true },
+                              { key: 'totalRate', label: 'Total Rate', defaultTrue: true },
+                            ]
                             : [
-                                { key: 'amIn', label: 'AM IN', defaultTrue: true },
-                                { key: 'amOut', label: 'AM OUT', defaultTrue: true },
-                                { key: 'pmIn', label: 'PM IN', defaultTrue: true },
-                                { key: 'pmOut', label: 'PM OUT', defaultTrue: true },
-                                { key: 'totalHrs', label: 'Total Hrs', defaultTrue: false },
-                                { key: 'rate', label: 'Rate', defaultTrue: false },
-                                { key: 'earnings', label: 'Total Pay', defaultTrue: false },
-                              ]),
+                              { key: 'amIn', label: 'AM IN', defaultTrue: true },
+                              { key: 'amOut', label: 'AM OUT', defaultTrue: true },
+                              { key: 'pmIn', label: 'PM IN', defaultTrue: true },
+                              { key: 'pmOut', label: 'PM OUT', defaultTrue: true },
+                              { key: 'totalHrs', label: 'Total Hrs', defaultTrue: false },
+                              { key: 'rate', label: 'Rate', defaultTrue: false },
+                              { key: 'earnings', label: 'Total Pay', defaultTrue: false },
+                            ]),
                         ].map(({ key, label, defaultTrue }) => {
                           const isChecked = defaultTrue ? pdfColumns[key] !== false : Boolean(pdfColumns[key]);
                           return (

@@ -5,15 +5,18 @@
 */
 
 @media (max-width: 768px) {
+
   /* Layout overrides */
   .app-container {
-    zoom: 1 !important; /* Remove zoom hack on mobile */
+    zoom: 1 !important;
+    /* Remove zoom hack on mobile */
     flex-direction: column !important;
   }
 
   .main-content {
     padding: 12px !important;
-    padding-bottom: 90px !important; /* Space for bottom nav */
+    padding-bottom: 90px !important;
+    /* Space for bottom nav */
   }
 
   /* Header Fixes for Mobile */
@@ -23,27 +26,29 @@
   .profile-info-trigger {
     display: none !important;
   }
-  
+
   .global-header {
     padding: 12px 16px !important;
     margin: -12px -12px 16px -12px !important;
     top: -12px !important;
   }
-  
+
   .header-left-widget {
     padding: 6px 12px !important;
   }
 
   /* Fix Floating Email overlapping bottom nav */
   .floating-email-container {
-    bottom: 80px !important; /* Move above bottom nav */
+    bottom: 80px !important;
+    /* Move above bottom nav */
     right: 16px !important;
   }
-  
+
   .floating-email-btn span {
-    display: none !important; /* Hide 'Compose Email' text to make it a circle button */
+    display: none !important;
+    /* Hide 'Compose Email' text to make it a circle button */
   }
-  
+
   .floating-email-btn {
     width: 56px !important;
     padding: 0 !important;
@@ -56,18 +61,19 @@
     overflow-x: auto !important;
     justify-content: flex-start !important;
   }
-  
+
   .sidebar::-webkit-scrollbar {
-    display: none; /* Hide scrollbar for clean look */
+    display: none;
+    /* Hide scrollbar for clean look */
   }
-  
+
   .nav-menu {
     width: max-content !important;
     padding: 0 16px !important;
     gap: 8px !important;
     justify-content: flex-start !important;
   }
-  
+
   .nav-item {
     white-space: nowrap !important;
     flex: 0 0 auto !important;
@@ -75,14 +81,16 @@
   }
 
   /* Form and Input Elements (Touch Targets) */
-  .btn, 
+  .btn,
   .input-field,
   .modal-tab {
-    min-height: 44px !important; /* Accessible touch target size */
+    min-height: 44px !important;
+    /* Accessible touch target size */
   }
 
   .input-field {
-    font-size: 16px !important; /* Prevent iOS zoom */
+    font-size: 16px !important;
+    /* Prevent iOS zoom */
   }
 
   /* Modals - Bottom Sheet Style */
@@ -122,7 +130,7 @@
     right: 16px !important;
     left: 16px !important;
   }
-  
+
   .toast-message {
     width: 100% !important;
     min-width: 0 !important;

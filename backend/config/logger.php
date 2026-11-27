@@ -1,18 +1,24 @@
-    <?php
+<?php
 // backend/config/logger.php
 require_once 'database.php';
+
+function normalizeLogDescription($description) {
+    $clean = preg_replace('/\s+/', ' ', trim((string)$description));
+    return str_replace(' .', '.', $clean);
+}
 
 function logAction($conn, $user_id, $action, $description) {
     try {
         $ip_address = $_SERVER['REMOTE_ADDR'] ?? 'Unknown IP';
         $user_agent = $_SERVER['HTTP_USER_AGENT'] ?? 'Unknown Device';
+        $clean_description = normalizeLogDescription($description);
 
         $query = "INSERT INTO system_logs (user_id, action, description, ip_address, user_agent) VALUES (:user_id, :action, :description, :ip, :ua)";
         $stmt = $conn->prepare($query);
         
         $stmt->bindParam(':user_id', $user_id);
         $stmt->bindParam(':action', $action);
-        $stmt->bindParam(':description', $description);
+        $stmt->bindParam(':description', $clean_description);
         $stmt->bindParam(':ip', $ip_address);
         $stmt->bindParam(':ua', $user_agent);
         
