@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import FloatingEmail from '../FloatingEmail';
+import AnnouncementPopup from '../AnnouncementPopup';
 
 const DashboardLayout = () => {
   const location = useLocation();
@@ -24,6 +25,7 @@ const DashboardLayout = () => {
         </div>
       </div>
       <FloatingEmail />
+      <AnnouncementPopup />
     </div>
   );
 };

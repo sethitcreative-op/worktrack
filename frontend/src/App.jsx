@@ -17,6 +17,7 @@ import LeaveManagement from './pages/Leaves/LeaveManagement';
 import ChatPage from './pages/Chat/ChatPage';
 import RecycleBinPage from './pages/Calendar/RecycleBinPage';
 import SentEmailsPage from './pages/SentEmails/SentEmailsPage';
+import AnnouncementsPage from './pages/Announcements/AnnouncementsPage';
 import DtrDashboardPage from './pages/Dashboard/DtrDashboardPage';
 import { NotificationProvider } from './context/NotificationContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -111,6 +112,7 @@ function App() {
               <Route path="chat" element={<ChatPage />} />
               <Route path="recycle-bin" element={<RecycleBinPage />} />
               <Route path="sent-emails" element={<SentEmailsPage />} />
+              <Route path="announcements" element={<AnnouncementsPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

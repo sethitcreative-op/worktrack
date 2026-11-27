@@ -23,6 +23,7 @@ import {
   Briefcase,
   Shield,
   CornerDownLeft,
+  Megaphone,
 } from 'lucide-react';
 import { useNotification } from '../../context/NotificationContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -46,6 +47,7 @@ const ROUTE_META = {
   '/chat': { title: 'Messages', section: 'Team Chat', icon: MessageSquare },
   '/recycle-bin': { title: 'Recycle Bin', section: 'Archive', icon: Trash2 },
   '/sent-emails': { title: 'Sent Email Directory', section: 'Communications', icon: Mail },
+  '/announcements': { title: 'Global Announcements', section: 'Communications', icon: Megaphone },
 };
 
 const resolveAvatarSrc = (picture) => {
@@ -65,6 +67,8 @@ const Header = () => {
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [avatarError, setAvatarError] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const [notifTab, setNotifTab] = useState('notifications'); // 'notifications' | 'announcements'
+  const [recentAnnouncements, setRecentAnnouncements] = useState([]);
   const { notifications, unreadCount, markAllAsRead } = useNotification();
   const { theme, toggleTheme } = useTheme();
   const dropdownRef = useRef(null);
@@ -106,6 +110,31 @@ const Header = () => {
     return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const fetchRecentAnnouncements = async () => {
+      if (!localStorage.getItem('user')) return;
+      try {
+        const res = await fetch(`${API_BASE}/announcements.php?action=recent`);
+        const json = await res.json();
+        if (active && json.status === 'success') {
+          setRecentAnnouncements(Array.isArray(json.data) ? json.data : []);
+        }
+      } catch (err) {
+        console.error('Failed to fetch recent announcements:', err);
+      }
+    };
+
+    fetchRecentAnnouncements();
+    const interval = setInterval(fetchRecentAnnouncements, 30000);
+    window.addEventListener('announcementsUpdated', fetchRecentAnnouncements);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('announcementsUpdated', fetchRecentAnnouncements);
+    };
+  }, []);
+
   const isAdmin = userState?.role === 'admin';
   const dtrPath = isAdmin
     ? '/admin-dtr'
@@ -144,6 +173,13 @@ const Header = () => {
         path: '/chat',
         category: 'Communication',
         icon: MessageSquare,
+      },
+      {
+        label: 'Global Announcements',
+        description: 'Company-wide announcements, reactions & comments',
+        path: '/announcements',
+        category: 'Communication',
+        icon: Megaphone,
       },
       {
         label: 'My Profile',
@@ -555,13 +591,16 @@ const Header = () => {
               <div className="notification-dropdown glass">
                 <div className="notification-header">
                   <div className="notification-header-title">
-                    <h4>Notifications</h4>
-                    {unreadCount > 0 && (
+                    <h4>{notifTab === 'announcements' ? 'Announcements' : 'Notifications'}</h4>
+                    {notifTab === 'notifications' && unreadCount > 0 && (
                       <span className="notif-unread-pill">{unreadCount} new</span>
+                    )}
+                    {notifTab === 'announcements' && recentAnnouncements.length > 0 && (
+                      <span className="notif-unread-pill is-ann">{recentAnnouncements.length} active</span>
                     )}
                   </div>
                   <div className="notification-header-actions">
-                    {unreadCount > 0 && (
+                    {notifTab === 'notifications' && unreadCount > 0 && (
                       <button
                         type="button"
                         className="clear-unread-btn"
@@ -580,8 +619,86 @@ const Header = () => {
                     </button>
                   </div>
                 </div>
+
+                <div className="notification-tab-toggle" role="tablist" aria-label="Notification view">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={notifTab === 'notifications'}
+                    className={`notif-tab-btn ${notifTab === 'notifications' ? 'active' : ''}`}
+                    onClick={() => setNotifTab('notifications')}
+                  >
+                    <Bell size={13} />
+                    <span>Notifications</span>
+                    {unreadCount > 0 && <span className="notif-tab-count">{unreadCount}</span>}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={notifTab === 'announcements'}
+                    className={`notif-tab-btn is-announcement ${notifTab === 'announcements' ? 'active' : ''}`}
+                    onClick={() => setNotifTab('announcements')}
+                  >
+                    <Megaphone size={13} />
+                    <span>Announcements</span>
+                    {recentAnnouncements.length > 0 && (
+                      <span className="notif-tab-count is-ann">{recentAnnouncements.length}</span>
+                    )}
+                  </button>
+                </div>
+
                 <div className="notification-list">
-                  {unreadPreview.length === 0 ? (
+                  {notifTab === 'announcements' ? (
+                    recentAnnouncements.length === 0 ? (
+                      <div className="empty-state">
+                        <Megaphone size={22} />
+                        <span>No announcements posted in the last 3 days</span>
+                      </div>
+                    ) : (
+                      recentAnnouncements.map((ann) => {
+                        const annImg = ann.image_path
+                          ? `${API_BASE}/announcements.php?action=image&id=${ann.id}&v=${encodeURIComponent(ann.image_path)}`
+                          : null;
+                        const secsLeft = Number(ann.seconds_remaining || 0);
+                        const daysLeft = Math.floor(secsLeft / 86400);
+                        const hrsLeft = Math.floor((secsLeft % 86400) / 3600);
+                        const ttlText = daysLeft >= 1
+                          ? `${daysLeft}d ${hrsLeft}h left`
+                          : hrsLeft >= 1
+                            ? `${hrsLeft}h left`
+                            : 'Expiring soon';
+
+                        return (
+                          <div
+                            key={`ann-${ann.id}`}
+                            className="notification-item is-announcement-item unread"
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => {
+                              setShowDropdown(false);
+                              navigate('/announcements');
+                            }}
+                          >
+                            {annImg ? (
+                              <div className="notif-ann-thumb">
+                                <img src={annImg} alt={ann.title} />
+                              </div>
+                            ) : (
+                              <div className="notification-icon is-ann">
+                                <Megaphone size={14} />
+                              </div>
+                            )}
+                            <div className="notification-content">
+                              <p className="notif-ann-title">{ann.title}</p>
+                              <p className="notif-ann-snippet">{ann.description}</p>
+                              <span className="time">
+                                {ann.author_name || 'Admin'} • {ttlText}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )
+                  ) : unreadPreview.length === 0 ? (
                     <div className="empty-state">
                       <Bell size={22} />
                       <span>All caught up — no notifications</span>
@@ -591,6 +708,17 @@ const Header = () => {
                       <div
                         key={notif.id}
                         className={`notification-item ${parseInt(notif.is_read, 10) === 0 ? 'unread' : ''}`}
+                        style={{
+                          cursor: (notif.message || '').toLowerCase().includes('announcement')
+                            ? 'pointer'
+                            : 'default',
+                        }}
+                        onClick={() => {
+                          if ((notif.message || '').toLowerCase().includes('announcement')) {
+                            setShowDropdown(false);
+                            navigate('/announcements');
+                          }
+                        }}
                       >
                         <div className="notification-icon">
                           <Check size={14} />

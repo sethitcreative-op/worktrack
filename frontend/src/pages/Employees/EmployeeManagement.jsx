@@ -927,13 +927,13 @@ const EmployeeManagement = () => {
                 return (
                   <article
                     key={emp.id}
-                    className="team-card"
+                    className="mgmt-card"
                     onClick={() => handleViewDetails(emp)}
                     style={{ animationDelay: `${Math.min(index * 0.04, 0.35)}s` }}
                   >
-                    <div className="team-card-header">
-                      {renderAvatar(emp, 'team-card-avatar')}
-                      <div className="team-card-actions">
+                    <div className="mgmt-card-header">
+                      {renderAvatar(emp, 'mgmt-card-avatar')}
+                      <div className="mgmt-card-actions">
                         <button
                           type="button"
                           className="mgmt-action-btn"
@@ -959,13 +959,13 @@ const EmployeeManagement = () => {
                       </div>
                     </div>
 
-                    <div className="team-card-info">
+                    <div className="mgmt-card-info">
                       <h3>{empName}</h3>
-                      <p className="team-card-handle">
+                      <p className="mgmt-card-handle">
                         @{emp.username} · EMP-{String(emp.id).padStart(4, '0')}
                       </p>
 
-                      <div className="team-card-badges">
+                      <div className="mgmt-card-badges">
                         <span className={`mgmt-role-badge ${emp.role}`}>
                           {emp.role === 'admin' ? <Crown size={11} /> : <Users size={11} />}
                           {emp.role === 'admin' ? 'Admin' : 'Employee'}
@@ -975,19 +975,19 @@ const EmployeeManagement = () => {
                         </span>
                       </div>
 
-                      <div className="team-card-meta">
-                        <div className="team-card-meta-row">
+                      <div className="mgmt-card-meta">
+                        <div className="mgmt-card-meta-row">
                           <span>Compensation</span>
                           <strong>{emp.role === 'admin' ? '—' : rateDisplay}</strong>
                         </div>
-                        <div className="team-card-meta-row">
+                        <div className="mgmt-card-meta-row">
                           <span>Email</span>
                           <strong title={emp.email || ''}>{emp.email || '—'}</strong>
                         </div>
                       </div>
                     </div>
 
-                    <div className="team-card-footer">
+                    <div className="mgmt-card-footer">
                       {isInactive ? (
                         <span className="status-badge-inactive">
                           <X size={12} /> Deactivated
@@ -997,7 +997,7 @@ const EmployeeManagement = () => {
                           <CheckCircle size={12} /> Active
                         </span>
                       )}
-                      <span className="team-card-view-link">View profile →</span>
+                      <span className="mgmt-card-view-link">View profile →</span>
                     </div>
                   </article>
                 );

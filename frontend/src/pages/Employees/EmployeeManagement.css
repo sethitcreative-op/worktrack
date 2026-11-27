@@ -623,7 +623,7 @@
   gap: 16px;
 }
 
-.team-card {
+.mgmt-card {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -636,20 +636,20 @@
   animation: fade-in-up-emp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.team-card:hover {
+.mgmt-card:hover {
   transform: translateY(-2px);
   border-color: var(--primary);
   box-shadow: 0 12px 24px -12px rgba(59, 130, 246, 0.25);
 }
 
-.team-card-header {
+.mgmt-card-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
 }
 
-.team-card-avatar {
+.mgmt-card-avatar {
   width: 48px;
   height: 48px;
   border-radius: 14px;
@@ -660,27 +660,33 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.14);
 }
 
-.team-card-actions {
+.mgmt-card-actions {
   display: flex;
   gap: 6px;
 }
 
-.team-card-info h3 {
+.mgmt-card-info {
+  min-width: 0;
+}
+
+.mgmt-card-info h3 {
   margin: 0;
   font-size: 0.98rem;
   font-weight: 700;
   color: var(--text-main);
 }
 
-.team-card-handle {
+.mgmt-card-handle {
   margin: 2px 0 0;
   font-size: 0.75rem;
   color: var(--text-muted);
 }
 
-.team-card-badges {
+.mgmt-card-badges {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -688,7 +694,7 @@
   margin-top: 10px;
 }
 
-.team-card-meta {
+.mgmt-card-meta {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--mgmt-border);
@@ -697,7 +703,7 @@
   gap: 6px;
 }
 
-.team-card-meta-row {
+.mgmt-card-meta-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -705,19 +711,21 @@
   font-size: 0.77rem;
 }
 
-.team-card-meta-row span {
+.mgmt-card-meta-row span {
   color: var(--text-muted);
+  flex-shrink: 0;
 }
 
-.team-card-meta-row strong {
+.mgmt-card-meta-row strong {
   color: var(--text-main);
   font-weight: 600;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.team-card-footer {
+.mgmt-card-footer {
   margin-top: auto;
   padding-top: 8px;
   display: flex;
@@ -725,7 +733,7 @@
   justify-content: space-between;
 }
 
-.team-card-view-link {
+.mgmt-card-view-link {
   font-size: 0.74rem;
   font-weight: 600;
   color: var(--primary);

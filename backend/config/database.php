@@ -93,6 +93,46 @@ try {
         $conn->exec("ALTER TABLE sent_emails ADD COLUMN pdf_file_path VARCHAR(500) NULL AFTER folder_path");
     } catch (Exception $e) {}
 
+    try {
+        $conn->exec("
+            CREATE TABLE IF NOT EXISTS announcements (
+                id INT(11) NOT NULL AUTO_INCREMENT,
+                user_id INT(11) NOT NULL,
+                title VARCHAR(255) NOT NULL,
+                description TEXT NOT NULL,
+                image_path VARCHAR(500) NULL,
+                is_pinned TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                KEY idx_announcements_created (created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+        ");
+        $conn->exec("
+            CREATE TABLE IF NOT EXISTS announcement_reactions (
+                id INT(11) NOT NULL AUTO_INCREMENT,
+                announcement_id INT(11) NOT NULL,
+                user_id INT(11) NOT NULL,
+                reaction_type VARCHAR(30) NOT NULL DEFAULT 'like',
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_ann_user_reaction (announcement_id, user_id),
+                KEY idx_ann_reactions_ann (announcement_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+        ");
+        $conn->exec("
+            CREATE TABLE IF NOT EXISTS announcement_comments (
+                id INT(11) NOT NULL AUTO_INCREMENT,
+                announcement_id INT(11) NOT NULL,
+                user_id INT(11) NOT NULL,
+                comment TEXT NOT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                KEY idx_ann_comments_ann (announcement_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+        ");
+    } catch (Exception $e) {}
+
     // Ensure uploads directories exist
     $uploadDir = __DIR__ . '/../uploads/gov_ids';
     if (!file_exists($uploadDir)) {

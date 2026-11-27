@@ -225,6 +225,10 @@ const Sidebar = () => {
             <span style={{ flex: 1 }}>Messages</span>
           </NavLink>
 
+          <NavLink to="/announcements" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <span style={{ flex: 1 }}>Announcements</span>
+          </NavLink>
+
           {!isAdmin && (
             <NavLink to="/leave-tracker" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
               <span>Leave Tracker</span>
