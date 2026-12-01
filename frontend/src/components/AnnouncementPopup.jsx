@@ -39,7 +39,7 @@ const AnnouncementPopup = () => {
           return;
         }
 
-        // Pop up if there is at least one active 3-day announcement not yet closed in this page load
+        // Pop up if there is at least one active 1-day announcement not yet closed in this page load
         const hasUndismissed = items.some((item) => !dismissedIdsRef.current.has(String(item.id)));
         if (hasUndismissed) {
           setActiveIndex(0);
@@ -161,7 +161,7 @@ const AnnouncementPopup = () => {
               </button>
             </div>
           ) : (
-            <span className="ann-popup-note">Visible for 3 days after posting</span>
+            <span className="ann-popup-note">Visible for 1 day after posting</span>
           )}
 
           <div className="ann-popup-actions">

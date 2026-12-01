@@ -14,8 +14,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Plus,
-  Loader2,
   Maximize2,
+  Sparkles,
+  SlidersHorizontal,
 } from 'lucide-react';
 import API_BASE from '../../config/api';
 import { useNotification } from '../../context/NotificationContext';
@@ -55,6 +56,19 @@ const formatDateTime = (dateStr) => {
   });
 };
 
+const formatRelativeTime = (dateStr) => {
+  if (!dateStr) return '';
+  const d = new Date(String(dateStr).replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return '';
+  const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
+  if (diffSec < 60) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  const diffDays = Math.floor(diffSec / 86400);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
 const AnnouncementsPage = () => {
   const { addNotification } = useNotification();
   const user = useMemo(() => {
@@ -65,11 +79,13 @@ const AnnouncementsPage = () => {
     }
   }, []);
   const isAdmin = user?.role === 'admin';
+  const currentUserPic = user?.profile_picture ? resolveMediaSrc(user.profile_picture) : null;
 
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'pinned'
+  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'pinned' | 'media'
+  const [sortMode, setSortMode] = useState('newest'); // 'newest' | 'engaged'
 
   // Admin Create/Edit Modal state
   const [showComposerModal, setShowComposerModal] = useState(false);
@@ -276,8 +292,8 @@ const AnnouncementsPage = () => {
       });
 
       if (res.data.status === 'success') {
-        setAnnouncements(prev =>
-          prev.map(ann =>
+        setAnnouncements((prev) =>
+          prev.map((ann) =>
             Number(ann.id) === Number(announcementId)
               ? {
                   ...ann,
@@ -301,7 +317,7 @@ const AnnouncementsPage = () => {
     const text = (commentInputs[announcementId] || '').trim();
     if (!text || !user?.id) return;
 
-    setCommentSubmitting(prev => ({ ...prev, [announcementId]: true }));
+    setCommentSubmitting((prev) => ({ ...prev, [announcementId]: true }));
     try {
       const res = await axios.post(`${API_BASE}/announcements.php`, {
         action: 'add_comment',
@@ -310,10 +326,10 @@ const AnnouncementsPage = () => {
         comment: text,
       });
       if (res.data.status === 'success' && res.data.comment) {
-        setCommentInputs(prev => ({ ...prev, [announcementId]: '' }));
-        setExpandedComments(prev => ({ ...prev, [announcementId]: true }));
-        setAnnouncements(prev =>
-          prev.map(ann =>
+        setCommentInputs((prev) => ({ ...prev, [announcementId]: '' }));
+        setExpandedComments((prev) => ({ ...prev, [announcementId]: true }));
+        setAnnouncements((prev) =>
+          prev.map((ann) =>
             Number(ann.id) === Number(announcementId)
               ? { ...ann, comments: [...(ann.comments || []), res.data.comment] }
               : ann
@@ -326,7 +342,7 @@ const AnnouncementsPage = () => {
       console.error('Comment error:', err);
       showBanner('error', 'Failed to post comment.');
     } finally {
-      setCommentSubmitting(prev => ({ ...prev, [announcementId]: false }));
+      setCommentSubmitting((prev) => ({ ...prev, [announcementId]: false }));
     }
   };
 
@@ -338,12 +354,12 @@ const AnnouncementsPage = () => {
         user_id: user.id,
       });
       if (res.data.status === 'success') {
-        setAnnouncements(prev =>
-          prev.map(ann =>
+        setAnnouncements((prev) =>
+          prev.map((ann) =>
             Number(ann.id) === Number(announcementId)
               ? {
                   ...ann,
-                  comments: (ann.comments || []).filter(c => Number(c.id) !== Number(commentId)),
+                  comments: (ann.comments || []).filter((c) => Number(c.id) !== Number(commentId)),
                 }
               : ann
           )
@@ -354,10 +370,32 @@ const AnnouncementsPage = () => {
     }
   };
 
+  const pinnedAnnouncements = useMemo(
+    () => announcements.filter((a) => Number(a.is_pinned) === 1),
+    [announcements]
+  );
+
+  const mediaCount = useMemo(
+    () => announcements.filter((a) => Boolean(a.image_path)).length,
+    [announcements]
+  );
+
+  const stats = useMemo(() => {
+    const totalReactions = announcements.reduce((sum, a) => sum + Number(a.total_reactions || 0), 0);
+    const totalComments = announcements.reduce((sum, a) => sum + (a.comments?.length || 0), 0);
+    return {
+      total: announcements.length,
+      pinned: pinnedAnnouncements.length,
+      reactions: totalReactions,
+      comments: totalComments,
+    };
+  }, [announcements, pinnedAnnouncements.length]);
+
   const filteredAnnouncements = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return announcements.filter(ann => {
+    const list = announcements.filter((ann) => {
       if (filterMode === 'pinned' && Number(ann.is_pinned) !== 1) return false;
+      if (filterMode === 'media' && !ann.image_path) return false;
       if (!q) return true;
       return (
         (ann.title || '').toLowerCase().includes(q) ||
@@ -365,69 +403,49 @@ const AnnouncementsPage = () => {
         (ann.author_name || '').toLowerCase().includes(q)
       );
     });
-  }, [announcements, searchQuery, filterMode]);
 
-  const pinnedCount = useMemo(
-    () => announcements.filter(a => Number(a.is_pinned) === 1).length,
-    [announcements]
-  );
+    if (sortMode === 'engaged') {
+      return [...list].sort((a, b) => {
+        const scoreA = Number(a.total_reactions || 0) + (a.comments?.length || 0) * 2;
+        const scoreB = Number(b.total_reactions || 0) + (b.comments?.length || 0) * 2;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+      });
+    }
+
+    return list;
+  }, [announcements, searchQuery, filterMode, sortMode]);
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || filterMode !== 'all';
 
   return (
     <div className="announcements-page">
-      {/* Header Toolbar */}
-      <div className="announcements-hero glass">
-        <div className="announcements-hero-left">
-          <div className="announcements-hero-icon">
+      {/* Top Command Toolbar */}
+      <header className="ann-toolbar">
+        <div className="ann-toolbar-left">
+          <div className="ann-hero-badge-icon">
             <Megaphone size={24} />
           </div>
-          <div>
-            <h2>Global Announcements</h2>
-            <p>
+          <div className="ann-title-group">
+            <div className="ann-eyebrow-row">
+              <span className="ann-eyebrow-pill">
+                <Sparkles size={12} />
+                <span>Company Broadcasts</span>
+              </span>
+              <span className="ann-live-count">
+                {stats.total} {stats.total === 1 ? 'post' : 'posts'}
+              </span>
+            </div>
+            <h1 className="ann-page-title">Announcements</h1>
+            <p className="ann-page-subtitle">
               {isAdmin
-                ? 'Broadcast company-wide updates, images, and notices. Posting notifies every employee.'
-                : 'Official company-wide updates from administration. React and share your thoughts below.'}
+                ? 'Share official updates, notices, and attachments. Publishing notifies every active employee.'
+                : 'Stay up to date with official notices from administration. React and join the conversation.'}
             </p>
           </div>
         </div>
 
-        <div className="announcements-hero-actions">
-          <div className="ann-search-box">
-            <Search size={16} />
-            <input
-              type="text"
-              placeholder="Search announcements..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="ann-search-clear"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-
-          <div className="ann-filter-pills">
-            <button
-              type="button"
-              className={`ann-filter-pill ${filterMode === 'all' ? 'active' : ''}`}
-              onClick={() => setFilterMode('all')}
-            >
-              All ({announcements.length})
-            </button>
-            <button
-              type="button"
-              className={`ann-filter-pill ${filterMode === 'pinned' ? 'active' : ''}`}
-              onClick={() => setFilterMode('pinned')}
-            >
-              Pinned ({pinnedCount})
-            </button>
-          </div>
-
+        <div className="ann-toolbar-right">
           {isAdmin && (
             <button type="button" className="ann-create-btn" onClick={openCreateModal}>
               <Plus size={18} />
@@ -435,7 +453,79 @@ const AnnouncementsPage = () => {
             </button>
           )}
         </div>
-      </div>
+      </header>
+
+      {/* Filter & Search Bar */}
+      <section className="ann-controls-bar" aria-label="Announcement filters">
+        <div className="ann-search-box">
+          <Search size={16} className="ann-search-icon" />
+          <input
+            type="text"
+            placeholder="Search announcements by title, content, or author..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="ann-search-clear"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        <div className="ann-controls-right">
+          <div className="ann-filter-pills" role="tablist" aria-label="Filter announcements">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filterMode === 'all'}
+              className={`ann-filter-pill ${filterMode === 'all' ? 'active' : ''}`}
+              onClick={() => setFilterMode('all')}
+            >
+              <span>All</span>
+              <span className="ann-pill-count">{announcements.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filterMode === 'pinned'}
+              className={`ann-filter-pill ${filterMode === 'pinned' ? 'active' : ''}`}
+              onClick={() => setFilterMode('pinned')}
+            >
+              <Pin size={12} />
+              <span>Pinned</span>
+              <span className="ann-pill-count">{pinnedAnnouncements.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filterMode === 'media'}
+              className={`ann-filter-pill ${filterMode === 'media' ? 'active' : ''}`}
+              onClick={() => setFilterMode('media')}
+            >
+              <ImageIcon size={12} />
+              <span>With Photos</span>
+              <span className="ann-pill-count">{mediaCount}</span>
+            </button>
+          </div>
+
+          <div className="ann-sort-box">
+            <SlidersHorizontal size={14} />
+            <select
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value)}
+              aria-label="Sort announcements"
+            >
+              <option value="newest">Newest First</option>
+              <option value="engaged">Most Engaged</option>
+            </select>
+          </div>
+        </div>
+      </section>
 
       {feedbackBanner && (
         <div className={`ann-feedback-banner ${feedbackBanner.type}`}>
@@ -444,237 +534,329 @@ const AnnouncementsPage = () => {
         </div>
       )}
 
-      {/* Feed */}
-      {loading ? (
-        <div className="ann-empty-state glass">
-          <Loader2 size={28} className="ann-spin" />
-          <p>Loading global announcements...</p>
-        </div>
-      ) : filteredAnnouncements.length === 0 ? (
-        <div className="ann-empty-state glass">
-          <Megaphone size={36} />
-          <h3>No announcements found</h3>
-          <p>
-            {searchQuery || filterMode === 'pinned'
-              ? 'Try adjusting your search or filter.'
-              : isAdmin
-                ? 'Click "Post Announcement" to share your first global update.'
-                : 'Check back later for company announcements from administrators.'}
-          </p>
-        </div>
-      ) : (
-        <div className="announcements-feed">
-          {filteredAnnouncements.map((ann) => {
-            const comments = ann.comments || [];
-            const isExpanded = Boolean(expandedComments[ann.id]);
-            const visibleComments = isExpanded ? comments : comments.slice(-2);
-            const reactionCounts = ann.reaction_counts || {};
-            const imageSrc = getAnnouncementImageSrc(ann);
-            const authorPic = ann.author_picture ? resolveMediaSrc(ann.author_picture) : null;
+      {/* Main Two-Column Workspace */}
+      <div className="ann-workspace">
+        <main className="ann-feed-column">
+          {loading ? (
+            <div className="ann-skeleton-stack" aria-busy="true" aria-label="Loading announcements">
+              {[1, 2].map((item) => (
+                <div key={item} className="ann-skeleton-card">
+                  <div className="ann-skeleton-head">
+                    <div className="ann-skeleton-avatar" />
+                    <div className="ann-skeleton-lines">
+                      <div className="ann-skeleton-line short" />
+                      <div className="ann-skeleton-line tiny" />
+                    </div>
+                  </div>
+                  <div className="ann-skeleton-line title" />
+                  <div className="ann-skeleton-line" />
+                  <div className="ann-skeleton-line medium" />
+                </div>
+              ))}
+            </div>
+          ) : filteredAnnouncements.length === 0 ? (
+            <div className="ann-empty-state">
+              <div className="ann-empty-emblem">
+                <Megaphone size={30} />
+              </div>
+              <h3>{hasActiveFilters ? 'No matching announcements' : 'No announcements yet'}</h3>
+              <p>
+                {hasActiveFilters
+                  ? 'No posts matched your current search or filter selection.'
+                  : isAdmin
+                    ? 'Keep your team aligned—publish your first company announcement with optional images and pinned priority.'
+                    : 'Check back soon. Official updates from administrators will appear here.'}
+              </p>
+              <div className="ann-empty-actions">
+                {hasActiveFilters ? (
+                  <button
+                    type="button"
+                    className="ann-empty-secondary-btn"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setFilterMode('all');
+                    }}
+                  >
+                    Reset Filters
+                  </button>
+                ) : (
+                  isAdmin && (
+                    <button type="button" className="ann-create-btn" onClick={openCreateModal}>
+                      <Plus size={18} />
+                      <span>Create First Announcement</span>
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="announcements-feed">
+              {filteredAnnouncements.map((ann) => {
+                const comments = ann.comments || [];
+                const isExpanded = Boolean(expandedComments[ann.id]);
+                const visibleComments = isExpanded ? comments : comments.slice(-2);
+                const reactionCounts = ann.reaction_counts || {};
+                const imageSrc = getAnnouncementImageSrc(ann);
+                const authorPic = ann.author_picture ? resolveMediaSrc(ann.author_picture) : null;
+                const isPinned = Number(ann.is_pinned) === 1;
 
-            return (
-              <article key={ann.id} className={`announcement-card glass ${Number(ann.is_pinned) === 1 ? 'is-pinned' : ''}`}>
-                <div className="ann-card-header">
-                  <div className="ann-author-block">
-                    <div className="ann-avatar">
-                      {authorPic ? (
-                        <img src={authorPic} alt={ann.author_name || 'Admin'} />
-                      ) : (
-                        <span>{(ann.author_name || 'A').charAt(0).toUpperCase()}</span>
+                return (
+                  <article
+                    key={ann.id}
+                    id={`ann-card-${ann.id}`}
+                    className={`announcement-card ${isPinned ? 'is-pinned' : ''}`}
+                  >
+                    <div className="ann-card-header">
+                      <div className="ann-author-block">
+                        <div className="ann-avatar">
+                          {authorPic ? (
+                            <img src={authorPic} alt={ann.author_name || 'Admin'} />
+                          ) : (
+                            <span>{(ann.author_name || 'A').charAt(0).toUpperCase()}</span>
+                          )}
+                        </div>
+                        <div className="ann-author-info">
+                          <div className="ann-author-meta">
+                            <strong>{ann.author_name || 'Administrator'}</strong>
+                            <span className="ann-role-tag">Admin</span>
+                            {isPinned && (
+                              <span className="ann-pinned-tag">
+                                <Pin size={11} /> Pinned
+                              </span>
+                            )}
+                          </div>
+                          <span className="ann-timestamp" title={formatDateTime(ann.created_at)}>
+                            {formatRelativeTime(ann.created_at)} • {formatDateTime(ann.created_at)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {isAdmin && (
+                        <div className="ann-admin-controls">
+                          <button
+                            type="button"
+                            className={`ann-icon-btn ${isPinned ? 'is-active' : ''}`}
+                            onClick={() => handleTogglePin(ann)}
+                            title={isPinned ? 'Unpin announcement' : 'Pin announcement'}
+                          >
+                            {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="ann-icon-btn"
+                            onClick={() => openEditModal(ann)}
+                            title="Edit announcement"
+                          >
+                            <Edit3 size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="ann-icon-btn danger"
+                            onClick={() => setDeleteTarget(ann)}
+                            title="Delete announcement"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <div>
-                      <div className="ann-author-meta">
-                        <strong>{ann.author_name || 'Administrator'}</strong>
-                        <span className="ann-role-tag">Admin</span>
-                        {Number(ann.is_pinned) === 1 && (
-                          <span className="ann-pinned-tag">
-                            <Pin size={11} /> Pinned
-                          </span>
-                        )}
+
+                    <div className="ann-card-body">
+                      <div className="ann-text-content">
+                        <h2 className="ann-title">{ann.title}</h2>
+                        <p className="ann-description">{ann.description}</p>
                       </div>
-                      <span className="ann-timestamp">{formatDateTime(ann.created_at)}</span>
-                    </div>
-                  </div>
 
-                  {isAdmin && (
-                    <div className="ann-admin-controls">
-                      <button
-                        type="button"
-                        className={`ann-icon-btn ${Number(ann.is_pinned) === 1 ? 'is-active' : ''}`}
-                        onClick={() => handleTogglePin(ann)}
-                        title={Number(ann.is_pinned) === 1 ? 'Unpin announcement' : 'Pin announcement'}
-                      >
-                        {Number(ann.is_pinned) === 1 ? <PinOff size={16} /> : <Pin size={16} />}
-                      </button>
-                      <button
-                        type="button"
-                        className="ann-icon-btn"
-                        onClick={() => openEditModal(ann)}
-                        title="Edit announcement"
-                      >
-                        <Edit3 size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        className="ann-icon-btn danger"
-                        onClick={() => setDeleteTarget(ann)}
-                        title="Delete announcement"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className={`ann-card-body ${imageSrc ? 'has-image' : ''}`}>
-                  {imageSrc && (
-                    <button
-                      type="button"
-                      className="ann-image-wrapper"
-                      onClick={() => setLightboxImage(imageSrc)}
-                      title="Click to view full image"
-                    >
-                      <img src={imageSrc} alt={ann.title} loading="lazy" />
-                      <span className="ann-image-view-pill">
-                        <Maximize2 size={12} />
-                        <span>View</span>
-                      </span>
-                    </button>
-                  )}
-                  <div className="ann-text-content">
-                    <h3 className="ann-title">{ann.title}</h3>
-                    <p className="ann-description">{ann.description}</p>
-                  </div>
-                </div>
-
-                {/* Reactions Bar */}
-                <div className="ann-reactions-bar">
-                  <div className="ann-reaction-buttons">
-                    {REACTIONS.map((r) => {
-                      const count = Number(reactionCounts[r.type] || 0);
-                      const isSelected = ann.user_reaction === r.type;
-                      return (
+                      {imageSrc && (
                         <button
-                          key={r.type}
                           type="button"
-                          className={`ann-reaction-btn ${isSelected ? 'selected' : ''}`}
-                          onClick={() => handleToggleReaction(ann.id, r.type)}
-                          title={r.label}
+                          className="ann-image-wrapper"
+                          onClick={() => setLightboxImage(imageSrc)}
+                          title="Click to view full image"
                         >
-                          <span className="ann-reaction-emoji">{r.emoji}</span>
-                          <span className="ann-reaction-label">{r.label}</span>
-                          {count > 0 && <span className="ann-reaction-count">{count}</span>}
+                          <img src={imageSrc} alt={ann.title} loading="lazy" />
+                          <span className="ann-image-view-pill">
+                            <Maximize2 size={13} />
+                            <span>View Full Image</span>
+                          </span>
                         </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="ann-stats-summary">
-                    <span>{ann.total_reactions || 0} reaction{(ann.total_reactions || 0) === 1 ? '' : 's'}</span>
-                    <span>•</span>
-                    <button
-                      type="button"
-                      className="ann-comments-toggle-link"
-                      onClick={() =>
-                        setExpandedComments(prev => ({ ...prev, [ann.id]: !prev[ann.id] }))
-                      }
-                    >
-                      <MessageCircle size={14} />
-                      <span>{comments.length} comment{comments.length === 1 ? '' : 's'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Comments Section */}
-                <div className="ann-comments-section">
-                  {comments.length > 2 && !isExpanded && (
-                    <button
-                      type="button"
-                      className="ann-view-all-comments"
-                      onClick={() => setExpandedComments(prev => ({ ...prev, [ann.id]: true }))}
-                    >
-                      View all {comments.length} comments
-                    </button>
-                  )}
-
-                  {visibleComments.length > 0 && (
-                    <div className="ann-comments-list">
-                      {visibleComments.map((c) => {
-                        const cAvatar = c.commenter_picture ? resolveMediaSrc(c.commenter_picture) : null;
-                        const canDeleteComment = isAdmin || Number(c.user_id) === Number(user?.id);
-                        return (
-                          <div key={c.id} className="ann-comment-item">
-                            <div className="ann-comment-avatar">
-                              {cAvatar ? (
-                                <img src={cAvatar} alt={c.commenter_name || 'User'} />
-                              ) : (
-                                <span>{(c.commenter_name || 'U').charAt(0).toUpperCase()}</span>
-                              )}
-                            </div>
-                            <div className="ann-comment-bubble">
-                              <div className="ann-comment-top">
-                                <div className="ann-comment-author">
-                                  <strong>{c.commenter_name || 'Employee'}</strong>
-                                  {c.commenter_role === 'admin' && (
-                                    <span className="ann-role-tag small">Admin</span>
-                                  )}
-                                  <span className="ann-comment-time">{formatDateTime(c.created_at)}</span>
-                                </div>
-                                {canDeleteComment && (
-                                  <button
-                                    type="button"
-                                    className="ann-comment-delete"
-                                    onClick={() => handleDeleteComment(ann.id, c.id)}
-                                    title="Delete comment"
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
-                                )}
-                              </div>
-                              <p className="ann-comment-text">{c.comment}</p>
-                            </div>
-                          </div>
-                        );
-                      })}
+                      )}
                     </div>
-                  )}
 
-                  <form className="ann-comment-form" onSubmit={(e) => handleAddComment(e, ann.id)}>
-                    <input
-                      type="text"
-                      placeholder="Write a comment..."
-                      value={commentInputs[ann.id] || ''}
-                      onChange={(e) =>
-                        setCommentInputs(prev => ({ ...prev, [ann.id]: e.target.value }))
-                      }
-                      disabled={Boolean(commentSubmitting[ann.id])}
-                    />
-                    <button
-                      type="submit"
-                      disabled={Boolean(commentSubmitting[ann.id]) || !(commentInputs[ann.id] || '').trim()}
-                      title="Post comment"
-                    >
-                      <Send size={15} />
-                    </button>
-                  </form>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                    {/* Reactions Bar */}
+                    <div className="ann-reactions-bar">
+                      <div className="ann-reaction-buttons">
+                        {REACTIONS.map((r) => {
+                          const count = Number(reactionCounts[r.type] || 0);
+                          const isSelected = ann.user_reaction === r.type;
+                          return (
+                            <button
+                              key={r.type}
+                              type="button"
+                              className={`ann-reaction-btn ${isSelected ? 'selected' : ''}`}
+                              onClick={() => handleToggleReaction(ann.id, r.type)}
+                              title={r.label}
+                            >
+                              <span className="ann-reaction-emoji">{r.emoji}</span>
+                              <span className="ann-reaction-label">{r.label}</span>
+                              {count > 0 && <span className="ann-reaction-count">{count}</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="ann-stats-summary">
+                        <span>
+                          {ann.total_reactions || 0} reaction{(ann.total_reactions || 0) === 1 ? '' : 's'}
+                        </span>
+                        <span className="ann-dot">•</span>
+                        <button
+                          type="button"
+                          className="ann-comments-toggle-link"
+                          onClick={() =>
+                            setExpandedComments((prev) => ({ ...prev, [ann.id]: !prev[ann.id] }))
+                          }
+                        >
+                          <MessageCircle size={14} />
+                          <span>
+                            {comments.length} comment{comments.length === 1 ? '' : 's'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Comments Section */}
+                    <div className="ann-comments-section">
+                      {comments.length > 2 && !isExpanded && (
+                        <button
+                          type="button"
+                          className="ann-view-all-comments"
+                          onClick={() => setExpandedComments((prev) => ({ ...prev, [ann.id]: true }))}
+                        >
+                          View all {comments.length} comments
+                        </button>
+                      )}
+
+                      {visibleComments.length > 0 && (
+                        <div className="ann-comments-list">
+                          {visibleComments.map((c) => {
+                            const cAvatar = c.commenter_picture ? resolveMediaSrc(c.commenter_picture) : null;
+                            const canDeleteComment = isAdmin || Number(c.user_id) === Number(user?.id);
+                            return (
+                              <div key={c.id} className="ann-comment-item">
+                                <div className="ann-comment-avatar">
+                                  {cAvatar ? (
+                                    <img src={cAvatar} alt={c.commenter_name || 'User'} />
+                                  ) : (
+                                    <span>{(c.commenter_name || 'U').charAt(0).toUpperCase()}</span>
+                                  )}
+                                </div>
+                                <div className="ann-comment-bubble">
+                                  <div className="ann-comment-top">
+                                    <div className="ann-comment-author">
+                                      <strong>{c.commenter_name || 'Employee'}</strong>
+                                      {c.commenter_role === 'admin' && (
+                                        <span className="ann-role-tag small">Admin</span>
+                                      )}
+                                      <span className="ann-comment-time">{formatDateTime(c.created_at)}</span>
+                                    </div>
+                                    {canDeleteComment && (
+                                      <button
+                                        type="button"
+                                        className="ann-comment-delete"
+                                        onClick={() => handleDeleteComment(ann.id, c.id)}
+                                        title="Delete comment"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    )}
+                                  </div>
+                                  <p className="ann-comment-text">{c.comment}</p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <form className="ann-comment-form" onSubmit={(e) => handleAddComment(e, ann.id)}>
+                        <div className="ann-comment-user-avatar">
+                          {currentUserPic ? (
+                            <img src={currentUserPic} alt={user?.full_name || 'You'} />
+                          ) : (
+                            <span>{(user?.full_name || 'U').charAt(0).toUpperCase()}</span>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Write a comment..."
+                          value={commentInputs[ann.id] || ''}
+                          onChange={(e) =>
+                            setCommentInputs((prev) => ({ ...prev, [ann.id]: e.target.value }))
+                          }
+                          disabled={Boolean(commentSubmitting[ann.id])}
+                        />
+                        <button
+                          type="submit"
+                          disabled={Boolean(commentSubmitting[ann.id]) || !(commentInputs[ann.id] || '').trim()}
+                          title="Post comment"
+                        >
+                          <Send size={15} />
+                        </button>
+                      </form>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </main>
+
+        {/* Right Overview Rail */}
+        <aside className="ann-sidebar-rail" aria-label="Announcements overview">
+          <div className="ann-rail-card">
+            <h3 className="ann-rail-title">Feed Overview</h3>
+            <div className="ann-stats-grid">
+              <div className="ann-stat-tile">
+                <span className="ann-stat-value">{stats.total}</span>
+                <span className="ann-stat-label">Total Posts</span>
+              </div>
+              <div className="ann-stat-tile is-amber">
+                <span className="ann-stat-value">{stats.pinned}</span>
+                <span className="ann-stat-label">Pinned</span>
+              </div>
+              <div className="ann-stat-tile is-blue">
+                <span className="ann-stat-value">{stats.reactions}</span>
+                <span className="ann-stat-label">Reactions</span>
+              </div>
+              <div className="ann-stat-tile is-emerald">
+                <span className="ann-stat-value">{stats.comments}</span>
+                <span className="ann-stat-label">Comments</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
 
       {/* Admin Create / Edit Announcement Modal */}
       {isAdmin && showComposerModal && (
         <div className="ann-modal-overlay" onClick={(e) => e.target === e.currentTarget && closeComposerModal()}>
-          <div className="ann-modal glass" role="dialog" aria-modal="true">
+          <div className="ann-modal" role="dialog" aria-modal="true">
             <div className="ann-modal-header">
               <div className="ann-modal-title-group">
-                <Megaphone size={20} />
-                <h3>{editingAnnouncement ? 'Edit Global Announcement' : 'New Global Announcement'}</h3>
+                <div className="ann-modal-icon">
+                  <Megaphone size={18} />
+                </div>
+                <div>
+                  <h3>{editingAnnouncement ? 'Edit Announcement' : 'New Announcement'}</h3>
+                  <p>
+                    {editingAnnouncement
+                      ? 'Update the announcement title, message, or attachment.'
+                      : 'Publish an update to notify all active employees.'}
+                  </p>
+                </div>
               </div>
-              <button type="button" className="ann-modal-close" onClick={closeComposerModal}>
+              <button type="button" className="ann-modal-close" onClick={closeComposerModal} aria-label="Close modal">
                 <X size={18} />
               </button>
             </div>
@@ -757,7 +939,7 @@ const AnnouncementsPage = () => {
                   Cancel
                 </button>
                 <button type="submit" className="ann-submit-btn" disabled={submitting}>
-                  {submitting ? 'Publishing...' : (editingAnnouncement ? 'Save Changes' : 'Publish & Notify All')}
+                  {submitting ? 'Publishing...' : editingAnnouncement ? 'Save Changes' : 'Publish & Notify All'}
                 </button>
               </div>
             </form>
@@ -768,10 +950,10 @@ const AnnouncementsPage = () => {
       {/* Delete Confirmation Modal */}
       {isAdmin && deleteTarget && (
         <div className="ann-modal-overlay" onClick={(e) => e.target === e.currentTarget && setDeleteTarget(null)}>
-          <div className="ann-modal ann-confirm-modal glass" role="dialog" aria-modal="true">
+          <div className="ann-modal ann-confirm-modal" role="dialog" aria-modal="true">
             <h3>Delete Announcement?</h3>
             <p>
-              Are you sure you want to delete <strong>"{deleteTarget.title}"</strong>? All comments and reactions on this post will also be removed.
+              Are you sure you want to delete <strong>&ldquo;{deleteTarget.title}&rdquo;</strong>? All comments and reactions on this post will also be removed.
             </p>
             <div className="ann-modal-footer">
               <button type="button" className="ann-cancel-btn" onClick={() => setDeleteTarget(null)}>

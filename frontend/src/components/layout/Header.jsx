@@ -47,7 +47,7 @@ const ROUTE_META = {
   '/chat': { title: 'Messages', section: 'Team Chat', icon: MessageSquare },
   '/recycle-bin': { title: 'Recycle Bin', section: 'Archive', icon: Trash2 },
   '/sent-emails': { title: 'Sent Email Directory', section: 'Communications', icon: Mail },
-  '/announcements': { title: 'Global Announcements', section: 'Communications', icon: Megaphone },
+  '/announcements': { title: 'Announcements', section: 'Communications', icon: Megaphone },
 };
 
 const resolveAvatarSrc = (picture) => {
@@ -175,7 +175,7 @@ const Header = () => {
         icon: MessageSquare,
       },
       {
-        label: 'Global Announcements',
+        label: 'Announcements',
         description: 'Company-wide announcements, reactions & comments',
         path: '/announcements',
         category: 'Communication',
@@ -652,7 +652,7 @@ const Header = () => {
                     recentAnnouncements.length === 0 ? (
                       <div className="empty-state">
                         <Megaphone size={22} />
-                        <span>No announcements posted in the last 3 days</span>
+                        <span>No announcements posted in the last 24 hours</span>
                       </div>
                     ) : (
                       recentAnnouncements.map((ann) => {

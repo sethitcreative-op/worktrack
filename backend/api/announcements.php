@@ -253,12 +253,12 @@ try {
         if ($action === 'recent') {
             $recentStmt = $conn->query("
                 SELECT a.id, a.user_id, a.title, a.description, a.image_path, a.is_pinned, a.created_at,
-                       DATE_ADD(a.created_at, INTERVAL 3 DAY) AS expires_at,
-                       TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(a.created_at, INTERVAL 3 DAY)) AS seconds_remaining,
+                       DATE_ADD(a.created_at, INTERVAL 1 DAY) AS expires_at,
+                       TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(a.created_at, INTERVAL 1 DAY)) AS seconds_remaining,
                        u.full_name AS author_name, u.profile_picture AS author_picture
                 FROM announcements a
                 LEFT JOIN users u ON u.id = a.user_id
-                WHERE a.created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY)
+                WHERE a.created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)
                 ORDER BY a.is_pinned DESC, a.created_at DESC, a.id DESC
             ");
             $recent = $recentStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -402,7 +402,7 @@ try {
                 $recipientIds = $empStmt->fetchAll(PDO::FETCH_COLUMN);
 
                 if (!empty($recipientIds)) {
-                    $notifMsg = "New Global Announcement: {$title}";
+                    $notifMsg = "New Announcement: {$title}";
                     $notifStmt = $conn->prepare("
                         INSERT INTO notifications (user_id, type, message)
                         VALUES (:user_id, 'info', :message)
@@ -418,11 +418,11 @@ try {
                 error_log("Announcement notification fan-out error: " . $notifEx->getMessage());
             }
 
-            logAction($conn, $admin['id'], 'CREATE_ANNOUNCEMENT', "Posted global announcement #{$announcementId}: {$title}");
+            logAction($conn, $admin['id'], 'CREATE_ANNOUNCEMENT', "Posted announcement #{$announcementId}: {$title}");
 
             echo json_encode([
                 "status" => "success",
-                "message" => "Global announcement posted and all employees have been notified.",
+                "message" => "Announcement posted and all employees have been notified.",
                 "id" => $announcementId,
             ]);
             exit;
@@ -481,7 +481,7 @@ try {
                 ':id' => $announcementId,
             ]);
 
-            logAction($conn, $admin['id'], 'UPDATE_ANNOUNCEMENT', "Updated global announcement #{$announcementId}: {$title}");
+            logAction($conn, $admin['id'], 'UPDATE_ANNOUNCEMENT', "Updated announcement #{$announcementId}: {$title}");
 
             echo json_encode(["status" => "success", "message" => "Announcement updated."]);
             exit;

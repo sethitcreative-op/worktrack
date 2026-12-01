@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { RefreshCcw, Trash2, Search } from 'lucide-react';
+import { RefreshCcw, Trash2, Search, Archive, Calendar, Briefcase } from 'lucide-react';
 import { useNotification } from '../../context/NotificationContext';
 import './CalendarPage.css';
+import './RecycleBinPage.css';
 import API_BASE from '../../config/api';
 
 const RecycleBinPage = () => {
@@ -91,87 +92,129 @@ const RecycleBinPage = () => {
   });
 
   return (
-    <div className="page-container">
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
-        <div>
-          <h1 className="page-title" style={{ fontSize: '1.4rem', fontWeight: 600, marginBottom: '4px', color: 'white' }}>Recycle Bin</h1>
-          <p className="page-subtitle" style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Restore or permanently delete removed schedules and leaves.</p>
+    <div className="recycle-bin-page">
+      <header className="rb-toolbar">
+        <div className="rb-toolbar-left">
+          <div className="rb-hero-icon">
+            <Trash2 size={24} />
+          </div>
+          <div className="rb-title-group">
+            <div className="rb-eyebrow-row">
+              <span className="rb-eyebrow-pill">
+                <Archive size={12} />
+                <span>Archive &amp; Recovery</span>
+              </span>
+              <span className="rb-item-count">
+                {filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+            <h1 className="rb-page-title">Recycle Bin</h1>
+            <p className="rb-page-subtitle">Restore or permanently delete removed schedules and leaves.</p>
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          <div className="search-bar" style={{ position: 'relative' }}>
-            <Search className="search-icon" size={16} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input 
-              type="text" 
-              placeholder="Search deleted items..." 
+
+        <div className="rb-toolbar-right">
+          <div className="rb-search-box">
+            <Search className="rb-search-icon" size={16} />
+            <input
+              type="text"
+              placeholder="Search deleted items..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              style={{ paddingLeft: '32px', background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '8px', padding: '8px 16px 8px 36px', color: 'var(--text-main)', fontSize: '0.85rem' }}
             />
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="table-card glass" style={{ borderRadius: '12px', overflow: 'hidden' }}>
-        <div className="table-responsive">
-          <table className="premium-table">
+      <div className="rb-table-card">
+        <div className="rb-table-responsive">
+          <table className="rb-table">
             <thead>
               <tr>
-                <th>TYPE</th>
-                <th>EMPLOYEE</th>
-                <th>DATE(S)</th>
-                <th>TITLE / DESCRIPTION</th>
-                <th>PREVIOUS STATUS</th>
-                <th style={{ width: '120px', textAlign: 'center' }}>ACTIONS</th>
+                <th>Type</th>
+                <th>Employee</th>
+                <th>Date(s)</th>
+                <th>Title / Description</th>
+                <th>Previous Status</th>
+                <th className="is-center">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px' }}><div className="loading-spinner"></div></td></tr>
+                <tr>
+                  <td colSpan="6" className="rb-loading-cell">
+                    <div className="loading-spinner"></div>
+                  </td>
+                </tr>
               ) : filteredItems.length > 0 ? (
-                filteredItems.map(item => (
-                  <tr key={`${item.dataType}-${item.id}`}>
-                    <td>
-                      <span className="event-badge" style={{ background: 'var(--card-border)', color: 'var(--text-muted)' }}>
-                        {item.displayType}
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        {item.profile_picture ? (
-                          <img src={item.profile_picture.startsWith('http') || item.profile_picture.startsWith('data:') ? item.profile_picture : `${API_BASE.replace('/api', '')}/${item.profile_picture}`} alt="" style={{ width: '28px', height: '28px', borderRadius: '50%', objectFit: 'cover' }} />
-                        ) : (
-                          <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'var(--primary-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '0.75rem', fontWeight: 'bold' }}>
-                            {item.user_name ? item.user_name.charAt(0).toUpperCase() : 'U'}
-                          </div>
-                        )}
-                        <span style={{ fontWeight: 500 }}>{item.user_name}</span>
-                      </div>
-                    </td>
-                    <td style={{ color: 'var(--text-muted)' }}>{item.dateStr}</td>
-                    <td>
-                      <div style={{ fontWeight: 500, color: 'var(--text-main)' }}>{item.title}</div>
-                      {item.description && <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>{item.description}</div>}
-                    </td>
-                    <td>
-                      <span style={{ textTransform: 'capitalize', color: 'var(--text-muted)' }}>{item.previous_status || 'Unknown'}</span>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
-                        <button className="action-pill" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }} onClick={() => handleRestore(item)} title="Restore">
-                          <RefreshCcw size={16} />
-                        </button>
-                        <button className="action-pill delete" onClick={() => handlePermanentDelete(item)} title="Delete Permanently">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                filteredItems.map(item => {
+                  const prevStatus = (item.previous_status || 'Unknown').toLowerCase();
+                  return (
+                    <tr key={`${item.dataType}-${item.id}`}>
+                      <td>
+                        <span className={`rb-type-badge ${item.dataType === 'leave' ? 'is-leave' : 'is-schedule'}`}>
+                          {item.dataType === 'leave' ? <Briefcase size={12} /> : <Calendar size={12} />}
+                          <span>{item.displayType}</span>
+                        </span>
+                      </td>
+                      <td>
+                        <div className="rb-employee-cell">
+                          {item.profile_picture ? (
+                            <img
+                              src={item.profile_picture.startsWith('http') || item.profile_picture.startsWith('data:') ? item.profile_picture : `${API_BASE.replace('/api', '')}/${item.profile_picture}`}
+                              alt=""
+                              className="rb-avatar-img"
+                            />
+                          ) : (
+                            <div className="rb-avatar-fallback">
+                              {item.user_name ? item.user_name.charAt(0).toUpperCase() : 'U'}
+                            </div>
+                          )}
+                          <span className="rb-employee-name">{item.user_name}</span>
+                        </div>
+                      </td>
+                      <td className="rb-date-text">{item.dateStr}</td>
+                      <td>
+                        <div className="rb-title-text">{item.title}</div>
+                        {item.description && <div className="rb-desc-text">{item.description}</div>}
+                      </td>
+                      <td>
+                        <span className={`rb-status-pill is-${prevStatus}`}>
+                          <span className="rb-status-dot" />
+                          <span>{item.previous_status || 'Unknown'}</span>
+                        </span>
+                      </td>
+                      <td>
+                        <div className="rb-actions-cell">
+                          <button
+                            className="rb-action-btn restore"
+                            onClick={() => handleRestore(item)}
+                            title="Restore"
+                          >
+                            <RefreshCcw size={15} />
+                          </button>
+                          <button
+                            className="rb-action-btn delete"
+                            onClick={() => handlePermanentDelete(item)}
+                            title="Delete Permanently"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                    <Trash2 size={32} style={{ opacity: 0.2, marginBottom: '10px' }} />
-                    <p>Recycle bin is empty.</p>
+                  <td colSpan="6" className="rb-empty-cell">
+                    <div className="rb-empty-wrap">
+                      <div className="rb-empty-emblem">
+                        <Trash2 size={26} />
+                      </div>
+                      <h3>Recycle bin is empty</h3>
+                      <p>Deleted schedules and leave requests will appear here.</p>
+                    </div>
                   </td>
                 </tr>
               )}
