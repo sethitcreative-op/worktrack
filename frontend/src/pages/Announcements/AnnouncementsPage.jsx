@@ -13,13 +13,19 @@ import {
   X,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Plus,
   Loader2,
   Maximize2,
+  Mail,
+  MailCheck,
 } from 'lucide-react';
 import API_BASE from '../../config/api';
 import { useNotification } from '../../context/NotificationContext';
+import AnnouncementEmailOptions from './AnnouncementEmailOptions';
 import './AnnouncementsPage.css';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const REACTIONS = [
   { type: 'like', emoji: '👍', label: 'Like' },
@@ -80,9 +86,27 @@ const AnnouncementsPage = () => {
   const [formImageFile, setFormImageFile] = useState(null);
   const [formImagePreview, setFormImagePreview] = useState(null);
   const [removeExistingImage, setRemoveExistingImage] = useState(false);
+  const [formSendEmail, setFormSendEmail] = useState(true);
+  const [formFromEmail, setFormFromEmail] = useState('');
+  const [formCategoryPreset, setFormCategoryPreset] = useState('General Announcement');
+  const [formCustomCategory, setFormCustomCategory] = useState('');
+  const [formSendScope, setFormSendScope] = useState('all'); // 'all' | 'specific'
+  const [formSelectedIds, setFormSelectedIds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
   const fileInputRef = useRef(null);
+
+  // Admin Email Data & Send-Existing-Announcement Modal state
+  const [senderEmails, setSenderEmails] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [emailTarget, setEmailTarget] = useState(null);
+  const [sendModalFromEmail, setSendModalFromEmail] = useState('');
+  const [sendModalCategoryPreset, setSendModalCategoryPreset] = useState('General Announcement');
+  const [sendModalCustomCategory, setSendModalCustomCategory] = useState('');
+  const [sendModalScope, setSendModalScope] = useState('all');
+  const [sendModalSelectedIds, setSendModalSelectedIds] = useState([]);
+  const [sendModalSubmitting, setSendModalSubmitting] = useState(false);
+  const [sendModalError, setSendModalError] = useState('');
 
   // Comments & Lightbox & Delete confirm
   const [commentInputs, setCommentInputs] = useState({});
@@ -91,6 +115,76 @@ const AnnouncementsPage = () => {
   const [lightboxImage, setLightboxImage] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [feedbackBanner, setFeedbackBanner] = useState(null);
+  const bannerTimerRef = useRef(null);
+
+  const defaultSenderEmail = useMemo(() => {
+    if (senderEmails.length === 0) return '';
+    if (user?.email && senderEmails.includes(user.email)) return user.email;
+    return senderEmails[0];
+  }, [senderEmails, user?.email]);
+
+  const activeEmployees = useMemo(
+    () => employees.filter((emp) => String(emp.is_active ?? 1) === '1'),
+    [employees]
+  );
+
+  const registeredEmployees = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const emp of activeEmployees) {
+      const email = (emp.email || '').trim();
+      if (!email || !EMAIL_REGEX.test(email)) continue;
+      const lower = email.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        list.push({ ...emp, cleanEmail: email });
+      }
+    }
+    return list;
+  }, [activeEmployees]);
+
+  const unregisteredEmployees = useMemo(
+    () =>
+      activeEmployees.filter((emp) => {
+        const email = (emp.email || '').trim();
+        return !email || !EMAIL_REGEX.test(email);
+      }),
+    [activeEmployees]
+  );
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const loadEmailMeta = async () => {
+      try {
+        const [sendersRes, employeesRes] = await Promise.all([
+          axios.get(`${API_BASE}/mailer.php`),
+          axios.get(`${API_BASE}/employees.php?action=list`),
+        ]);
+        if (sendersRes.data?.status === 'success' && Array.isArray(sendersRes.data.emails)) {
+          setSenderEmails(sendersRes.data.emails);
+        }
+        if (employeesRes.data?.status === 'success' && Array.isArray(employeesRes.data.data)) {
+          setEmployees(employeesRes.data.data);
+        }
+      } catch (err) {
+        console.error('Failed to load email metadata for announcements:', err);
+      }
+    };
+    loadEmailMeta();
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (defaultSenderEmail) {
+      setFormFromEmail((prev) => prev || defaultSenderEmail);
+      setSendModalFromEmail((prev) => prev || defaultSenderEmail);
+    }
+  }, [defaultSenderEmail]);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    };
+  }, []);
 
   const fetchAnnouncements = useCallback(async () => {
     try {
@@ -113,9 +207,15 @@ const AnnouncementsPage = () => {
     return () => clearInterval(interval);
   }, [fetchAnnouncements]);
 
-  const showBanner = (type, message) => {
+  const showBanner = (type, message, durationMs = 5500) => {
+    if (bannerTimerRef.current) {
+      clearTimeout(bannerTimerRef.current);
+    }
     setFeedbackBanner({ type, message });
-    setTimeout(() => setFeedbackBanner(null), 4500);
+    bannerTimerRef.current = setTimeout(() => {
+      setFeedbackBanner(null);
+      bannerTimerRef.current = null;
+    }, durationMs);
   };
 
   const openCreateModal = () => {
@@ -126,6 +226,12 @@ const AnnouncementsPage = () => {
     setFormImageFile(null);
     setFormImagePreview(null);
     setRemoveExistingImage(false);
+    setFormSendEmail(true);
+    setFormFromEmail(defaultSenderEmail);
+    setFormCategoryPreset('General Announcement');
+    setFormCustomCategory('');
+    setFormSendScope('all');
+    setFormSelectedIds([]);
     setModalError('');
     setShowComposerModal(true);
   };
@@ -138,6 +244,12 @@ const AnnouncementsPage = () => {
     setFormImageFile(null);
     setFormImagePreview(ann.image_path ? getAnnouncementImageSrc(ann) : null);
     setRemoveExistingImage(false);
+    setFormSendEmail(false);
+    setFormFromEmail(defaultSenderEmail);
+    setFormCategoryPreset('General Announcement');
+    setFormCustomCategory('');
+    setFormSendScope('all');
+    setFormSelectedIds([]);
     setModalError('');
     setShowComposerModal(true);
   };
@@ -147,6 +259,38 @@ const AnnouncementsPage = () => {
     setModalError('');
     setShowComposerModal(false);
     setEditingAnnouncement(null);
+  };
+
+  const openSendEmailModal = (ann) => {
+    setEmailTarget(ann);
+    setSendModalFromEmail(defaultSenderEmail);
+    setSendModalCategoryPreset('General Announcement');
+    setSendModalCustomCategory('');
+    setSendModalScope('all');
+    setSendModalSelectedIds([]);
+    setSendModalError('');
+  };
+
+  const closeSendEmailModal = () => {
+    if (sendModalSubmitting) return;
+    setEmailTarget(null);
+    setSendModalError('');
+  };
+
+  const toggleFormEmployee = (emp) => {
+    const cleanEmail = (emp.email || '').trim();
+    if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) return;
+    setFormSelectedIds((prev) =>
+      prev.includes(emp.id) ? prev.filter((id) => id !== emp.id) : [...prev, emp.id]
+    );
+  };
+
+  const toggleSendModalEmployee = (emp) => {
+    const cleanEmail = (emp.email || '').trim();
+    if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) return;
+    setSendModalSelectedIds((prev) =>
+      prev.includes(emp.id) ? prev.filter((id) => id !== emp.id) : [...prev, emp.id]
+    );
   };
 
   const handleImagePick = (e) => {
@@ -190,6 +334,28 @@ const AnnouncementsPage = () => {
       return;
     }
 
+    const resolvedCategory =
+      formCategoryPreset === 'Specific' ? formCustomCategory.trim() : formCategoryPreset;
+
+    if (formSendEmail) {
+      if (!formFromEmail) {
+        setModalError('Please select a sender email account.');
+        return;
+      }
+      if (!resolvedCategory) {
+        setModalError('Please enter a custom email category label.');
+        return;
+      }
+      if (formSendScope === 'all' && registeredEmployees.length === 0) {
+        setModalError('No active employees have a registered valid email address.');
+        return;
+      }
+      if (formSendScope === 'specific' && formSelectedIds.length === 0) {
+        setModalError('Please select at least one employee to email.');
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const payload = new FormData();
@@ -206,6 +372,18 @@ const AnnouncementsPage = () => {
         payload.append('image', formImageFile);
       }
 
+      if (formSendEmail) {
+        payload.append('send_email', '1');
+        payload.append('from_email', formFromEmail);
+        payload.append('announcement_type', resolvedCategory);
+        payload.append('send_scope', formSendScope);
+        if (formSendScope === 'specific') {
+          payload.append('recipient_user_ids', JSON.stringify(formSelectedIds));
+        }
+      } else {
+        payload.append('send_email', '0');
+      }
+
       const res = await axios.post(`${API_BASE}/announcements.php`, payload);
 
       if (res.data && typeof res.data === 'object' && res.data.status === 'success') {
@@ -213,7 +391,21 @@ const AnnouncementsPage = () => {
         setEditingAnnouncement(null);
         await fetchAnnouncements();
         window.dispatchEvent(new Event('announcementsUpdated'));
-        showBanner('success', res.data.message || 'Announcement saved.');
+
+        const emailRes = res.data.email_result;
+        if (emailRes?.sent_count > 0) {
+          window.dispatchEvent(new Event('sentEmailCreated'));
+        }
+
+        const isEmailIssue =
+          emailRes?.email_requested &&
+          (emailRes.email_status === 'error' || emailRes.email_status === 'partial');
+
+        showBanner(
+          isEmailIssue ? 'warning' : 'success',
+          res.data.message || 'Announcement saved.',
+          isEmailIssue ? 9000 : 5500
+        );
       } else if (typeof res.data === 'string') {
         setModalError('Server returned a non-JSON response. Please make sure backend/api/announcements.php is uploaded and accessible.');
       } else {
@@ -224,6 +416,67 @@ const AnnouncementsPage = () => {
       setModalError(err.response?.data?.message || err.message || 'Error saving announcement.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSendExistingEmail = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !emailTarget) return;
+
+    setSendModalError('');
+
+    const resolvedCategory =
+      sendModalCategoryPreset === 'Specific'
+        ? sendModalCustomCategory.trim()
+        : sendModalCategoryPreset;
+
+    if (!sendModalFromEmail) {
+      setSendModalError('Please select a sender email account.');
+      return;
+    }
+    if (!resolvedCategory) {
+      setSendModalError('Please enter a custom email category label.');
+      return;
+    }
+    if (sendModalScope === 'all' && registeredEmployees.length === 0) {
+      setSendModalError('No active employees have a registered valid email address.');
+      return;
+    }
+    if (sendModalScope === 'specific' && sendModalSelectedIds.length === 0) {
+      setSendModalError('Please select at least one employee to email.');
+      return;
+    }
+
+    setSendModalSubmitting(true);
+    try {
+      const res = await axios.post(`${API_BASE}/announcements.php`, {
+        action: 'send_email',
+        id: emailTarget.id,
+        user_id: user.id,
+        from_email: sendModalFromEmail,
+        announcement_type: resolvedCategory,
+        send_scope: sendModalScope,
+        recipient_user_ids: sendModalScope === 'specific' ? sendModalSelectedIds : [],
+      });
+
+      if (res.data && typeof res.data === 'object' && res.data.status === 'success') {
+        setEmailTarget(null);
+        await fetchAnnouncements();
+        window.dispatchEvent(new Event('sentEmailCreated'));
+        const isPartial = res.data.email_result?.email_status === 'partial';
+        showBanner(
+          isPartial ? 'warning' : 'success',
+          res.data.message || 'Announcement email sent.',
+          isPartial ? 9000 : 5500
+        );
+      } else {
+        setSendModalError(res.data?.message || 'Unable to send announcement email.');
+      }
+    } catch (err) {
+      console.error('Error emailing existing announcement:', err);
+      setSendModalError(err.response?.data?.message || err.message || 'Error sending announcement email.');
+    } finally {
+      setSendModalSubmitting(false);
     }
   };
 
@@ -439,8 +692,22 @@ const AnnouncementsPage = () => {
 
       {feedbackBanner && (
         <div className={`ann-feedback-banner ${feedbackBanner.type}`}>
-          {feedbackBanner.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          <span>{feedbackBanner.message}</span>
+          {feedbackBanner.type === 'success' ? (
+            <CheckCircle2 size={18} />
+          ) : feedbackBanner.type === 'warning' ? (
+            <AlertTriangle size={18} />
+          ) : (
+            <AlertCircle size={18} />
+          )}
+          <span className="ann-feedback-text">{feedbackBanner.message}</span>
+          <button
+            type="button"
+            className="ann-feedback-close"
+            onClick={() => setFeedbackBanner(null)}
+            aria-label="Dismiss notification"
+          >
+            <X size={15} />
+          </button>
         </div>
       )}
 
@@ -492,6 +759,19 @@ const AnnouncementsPage = () => {
                             <Pin size={11} /> Pinned
                           </span>
                         )}
+                        {isAdmin && (Number(ann.email_sent_count) > 0 || ann.email_sent_at) && (
+                          <span
+                            className="ann-emailed-tag"
+                            title={
+                              ann.email_sent_at
+                                ? `Last emailed to ${ann.email_sent_count || 0} recipient(s) on ${formatDateTime(ann.email_sent_at)}`
+                                : `Emailed to ${ann.email_sent_count || 0} recipient(s)`
+                            }
+                          >
+                            <MailCheck size={11} />
+                            Emailed ({ann.email_sent_count || 0})
+                          </span>
+                        )}
                       </div>
                       <span className="ann-timestamp">{formatDateTime(ann.created_at)}</span>
                     </div>
@@ -499,6 +779,14 @@ const AnnouncementsPage = () => {
 
                   {isAdmin && (
                     <div className="ann-admin-controls">
+                      <button
+                        type="button"
+                        className="ann-icon-btn email"
+                        onClick={() => openSendEmailModal(ann)}
+                        title="Send announcement to employees' email"
+                      >
+                        <Mail size={16} />
+                      </button>
                       <button
                         type="button"
                         className={`ann-icon-btn ${Number(ann.is_pinned) === 1 ? 'is-active' : ''}`}
@@ -752,12 +1040,172 @@ const AnnouncementsPage = () => {
                 <span>Pin this announcement to the top</span>
               </label>
 
+              {/* Email Delivery Section */}
+              <div className={`ann-email-box ${formSendEmail ? 'is-enabled' : ''}`}>
+                <label className="ann-email-toggle">
+                  <input
+                    type="checkbox"
+                    checked={formSendEmail}
+                    onChange={(e) => setFormSendEmail(e.target.checked)}
+                    disabled={submitting}
+                  />
+                  <Mail size={16} className="ann-email-toggle-icon" />
+                  <div className="ann-email-toggle-copy">
+                    <span className="ann-email-toggle-title">
+                      {editingAnnouncement
+                        ? "Also send updated announcement to employees' email"
+                        : "Send directly to employees' email"}
+                    </span>
+                    <span className="ann-email-toggle-sub">
+                      {formSendEmail
+                        ? 'Delivers a formatted announcement email and saves a copy in Sent Emails.'
+                        : 'Only posts to the announcements feed and in-app notification bell.'}
+                    </span>
+                  </div>
+                </label>
+
+                {formSendEmail && (
+                  <AnnouncementEmailOptions
+                    senderEmails={senderEmails}
+                    fromEmail={formFromEmail}
+                    onFromEmailChange={setFormFromEmail}
+                    categoryPreset={formCategoryPreset}
+                    onCategoryPresetChange={setFormCategoryPreset}
+                    customCategory={formCustomCategory}
+                    onCustomCategoryChange={setFormCustomCategory}
+                    sendScope={formSendScope}
+                    onSendScopeChange={setFormSendScope}
+                    activeEmployees={activeEmployees}
+                    registeredEmployees={registeredEmployees}
+                    unregisteredEmployees={unregisteredEmployees}
+                    selectedIds={formSelectedIds}
+                    onToggleEmployee={toggleFormEmployee}
+                    onSelectAllRegistered={() =>
+                      setFormSelectedIds(registeredEmployees.map((emp) => emp.id))
+                    }
+                    onClearSelected={() => setFormSelectedIds([])}
+                    hasImage={Boolean(formImagePreview)}
+                    disabled={submitting}
+                  />
+                )}
+              </div>
+
               <div className="ann-modal-footer">
                 <button type="button" className="ann-cancel-btn" onClick={closeComposerModal} disabled={submitting}>
                   Cancel
                 </button>
                 <button type="submit" className="ann-submit-btn" disabled={submitting}>
-                  {submitting ? 'Publishing...' : (editingAnnouncement ? 'Save Changes' : 'Publish & Notify All')}
+                  {submitting ? (
+                    <>
+                      <Loader2 size={15} className="ann-spin" />
+                      <span>
+                        {formSendEmail
+                          ? (editingAnnouncement ? 'Saving & Emailing...' : 'Publishing & Emailing...')
+                          : (editingAnnouncement ? 'Saving...' : 'Publishing...')}
+                      </span>
+                    </>
+                  ) : (
+                    <span>
+                      {editingAnnouncement
+                        ? (formSendEmail ? 'Save & Email Employees' : 'Save Changes')
+                        : (formSendEmail ? 'Publish & Email Employees' : 'Publish & Notify All')}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Send Existing Announcement via Email Modal */}
+      {isAdmin && emailTarget && (
+        <div className="ann-modal-overlay" onClick={(e) => e.target === e.currentTarget && closeSendEmailModal()}>
+          <div className="ann-modal glass" role="dialog" aria-modal="true">
+            <div className="ann-modal-header">
+              <div className="ann-modal-title-group">
+                <Mail size={20} />
+                <h3>Send Announcement to Email</h3>
+              </div>
+              <button
+                type="button"
+                className="ann-modal-close"
+                onClick={closeSendEmailModal}
+                disabled={sendModalSubmitting}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form className="ann-modal-form" onSubmit={handleSendExistingEmail}>
+              {sendModalError && (
+                <div className="ann-feedback-banner error">
+                  <AlertCircle size={18} />
+                  <span>{sendModalError}</span>
+                </div>
+              )}
+
+              <div className="ann-send-preview-card">
+                <div className="ann-send-preview-top">
+                  <strong>{emailTarget.title}</strong>
+                  {emailTarget.email_sent_at && (
+                    <span className="ann-emailed-tag">
+                      <MailCheck size={11} />
+                      Previously emailed ({emailTarget.email_sent_count || 0}) • {formatDateTime(emailTarget.email_sent_at)}
+                    </span>
+                  )}
+                </div>
+                <p>{emailTarget.description}</p>
+              </div>
+
+              <AnnouncementEmailOptions
+                senderEmails={senderEmails}
+                fromEmail={sendModalFromEmail}
+                onFromEmailChange={setSendModalFromEmail}
+                categoryPreset={sendModalCategoryPreset}
+                onCategoryPresetChange={setSendModalCategoryPreset}
+                customCategory={sendModalCustomCategory}
+                onCustomCategoryChange={setSendModalCustomCategory}
+                sendScope={sendModalScope}
+                onSendScopeChange={setSendModalScope}
+                activeEmployees={activeEmployees}
+                registeredEmployees={registeredEmployees}
+                unregisteredEmployees={unregisteredEmployees}
+                selectedIds={sendModalSelectedIds}
+                onToggleEmployee={toggleSendModalEmployee}
+                onSelectAllRegistered={() =>
+                  setSendModalSelectedIds(registeredEmployees.map((emp) => emp.id))
+                }
+                onClearSelected={() => setSendModalSelectedIds([])}
+                hasImage={Boolean(emailTarget.image_path)}
+                disabled={sendModalSubmitting}
+              />
+
+              <div className="ann-modal-footer">
+                <button
+                  type="button"
+                  className="ann-cancel-btn"
+                  onClick={closeSendEmailModal}
+                  disabled={sendModalSubmitting}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="ann-submit-btn email" disabled={sendModalSubmitting}>
+                  {sendModalSubmitting ? (
+                    <>
+                      <Loader2 size={15} className="ann-spin" />
+                      <span>Sending Emails...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send size={15} />
+                      <span>
+                        {sendModalScope === 'all'
+                          ? `Send Email to All (${registeredEmployees.length})`
+                          : `Send Email (${sendModalSelectedIds.length})`}
+                      </span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

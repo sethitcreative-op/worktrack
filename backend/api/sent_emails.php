@@ -93,6 +93,7 @@ function getDownloadMimeType($filePath, $type) {
         'jpeg' => 'image/jpeg',
         'png'  => 'image/png',
         'gif'  => 'image/gif',
+        'webp' => 'image/webp',
         'txt'  => 'text/plain; charset=UTF-8',
     ];
     if (isset($map[$ext])) {
