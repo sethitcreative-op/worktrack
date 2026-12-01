@@ -340,6 +340,118 @@
   color: #ef4444;
 }
 
+.ann-feedback-banner.warning {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #f59e0b;
+}
+
+[data-theme="light"] .ann-feedback-banner.warning {
+  color: #b45309;
+}
+
+.ann-feedback-text {
+  flex: 1;
+  line-height: 1.45;
+}
+
+.ann-feedback-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.75;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ann-feedback-close:hover {
+  opacity: 1;
+}
+
+.ann-spin {
+  animation: annSpin 1s linear infinite;
+}
+
+@keyframes annSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── Two-Column Workspace ─────────────────────────────────────────────────── */
+
+.ann-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+}
+
+.ann-feed-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ── Skeleton Loader ──────────────────────────────────────────────────────── */
+
+.ann-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ann-skeleton-card {
+  background: var(--ann-surface);
+  border: 1px solid var(--ann-border);
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ann-skeleton-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ann-skeleton-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ann-surface-subtle);
+  animation: annShimmer 1.5s infinite ease-in-out;
+}
+
+.ann-skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+}
+
+.ann-skeleton-line {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--ann-surface-subtle);
+  animation: annShimmer 1.5s infinite ease-in-out;
+}
+
+.ann-skeleton-line.short { width: 160px; }
+.ann-skeleton-line.tiny { width: 110px; height: 10px; }
+.ann-skeleton-line.title { width: 52%; height: 18px; margin-top: 4px; }
+.ann-skeleton-line.medium { width: 78%; }
+
+@keyframes annShimmer {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+/* ── Empty State ──────────────────────────────────────────────────────────── */
+
 .ann-empty-state {
   background: var(--ann-surface);
   backdrop-filter: blur(16px);
@@ -524,6 +636,28 @@
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.18);
   color: #f59e0b;
+}
+
+[data-theme="light"] .ann-pinned-tag {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.15);
+}
+
+.ann-emailed-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+[data-theme="light"] .ann-emailed-tag {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
 }
 
 .ann-timestamp {
@@ -988,7 +1122,7 @@
 
 .ann-modal {
   width: 100%;
-  max-width: 540px;
+  max-width: 580px;
   border-radius: 18px;
   padding: 24px 26px;
   background: #0f172a;
@@ -1045,6 +1179,10 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.ann-modal-icon.email {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
 }
 
 .ann-modal-title-group h3 {
@@ -1686,6 +1824,16 @@
   color: #ffffff;
   font-weight: 700;
   cursor: pointer;
+}
+
+.ann-submit-btn.email {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+}
+
+.ann-submit-btn:disabled,
+.ann-cancel-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .ann-danger-btn {

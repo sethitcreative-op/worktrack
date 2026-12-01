@@ -596,11 +596,41 @@ try {
                 error_log("Announcement notification fan-out error: " . $notifEx->getMessage());
             }
 
-            logAction($conn, $admin['id'], 'CREATE_ANNOUNCEMENT', "Posted global announcement #{$announcementId}: {$title}");
+            logAction($conn, $admin['id'], 'CREATE_ANNOUNCEMENT', "Posted announcement #{$announcementId}: {$title}");
+
+            $sendEmail = parseTruthyFlag($_POST['send_email'] ?? $json['send_email'] ?? false);
+            $emailResult = null;
+            $responseMessage = "Announcement posted and all employees have been notified.";
+
+            if ($sendEmail) {
+                $emailResult = dispatchAnnouncementEmail(
+                    $conn,
+                    $admin,
+                    $announcementId,
+                    $title,
+                    $description,
+                    $imagePath,
+                    [
+                        'from_email'         => $_POST['from_email'] ?? $json['from_email'] ?? '',
+                        'announcement_type'  => $_POST['announcement_type'] ?? $json['announcement_type'] ?? '',
+                        'send_scope'         => $_POST['send_scope'] ?? $json['send_scope'] ?? 'all',
+                        'recipient_user_ids' => $_POST['recipient_user_ids'] ?? $json['recipient_user_ids'] ?? [],
+                        'recipient'          => $_POST['recipient'] ?? $json['recipient'] ?? '',
+                    ]
+                );
+
+                if ($emailResult['email_status'] === 'success') {
+                    $responseMessage = "Announcement posted. " . $emailResult['message'];
+                } elseif ($emailResult['email_status'] === 'partial') {
+                    $responseMessage = "Announcement posted, with partial email delivery: " . $emailResult['message'];
+                } else {
+                    $responseMessage = "Announcement posted, but email delivery failed: " . $emailResult['message'];
+                }
+            }
 
             echo json_encode([
                 "status" => "success",
-                "message" => "Global announcement posted and all employees have been notified.",
+                "message" => $responseMessage,
                 "id" => $announcementId,
                 "email_result" => $emailResult,
             ]);

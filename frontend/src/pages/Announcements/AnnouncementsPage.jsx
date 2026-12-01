@@ -16,6 +16,11 @@ import {
   AlertTriangle,
   Plus,
   Maximize2,
+  Sparkles,
+  SlidersHorizontal,
+  Mail,
+  MailCheck,
+  Loader2,
 } from 'lucide-react';
 import API_BASE from '../../config/api';
 import { useNotification } from '../../context/NotificationContext';
@@ -863,60 +868,87 @@ const AnnouncementsPage = () => {
                 const authorPic = ann.author_picture ? resolveMediaSrc(ann.author_picture) : null;
                 const isPinned = Number(ann.is_pinned) === 1;
 
-            return (
-              <article key={ann.id} className={`announcement-card glass ${Number(ann.is_pinned) === 1 ? 'is-pinned' : ''}`}>
-                <div className="ann-card-header">
-                  <div className="ann-author-block">
-                    <div className="ann-avatar">
-                      {authorPic ? (
-                        <img src={authorPic} alt={ann.author_name || 'Admin'} />
-                      ) : (
-                        <span>{(ann.author_name || 'A').charAt(0).toUpperCase()}</span>
+                return (
+                  <article
+                    key={ann.id}
+                    id={`ann-card-${ann.id}`}
+                    className={`announcement-card ${isPinned ? 'is-pinned' : ''}`}
+                  >
+                    <div className="ann-card-header">
+                      <div className="ann-author-block">
+                        <div className="ann-avatar">
+                          {authorPic ? (
+                            <img src={authorPic} alt={ann.author_name || 'Admin'} />
+                          ) : (
+                            <span>{(ann.author_name || 'A').charAt(0).toUpperCase()}</span>
+                          )}
+                        </div>
+                        <div className="ann-author-info">
+                          <div className="ann-author-meta">
+                            <strong>{ann.author_name || 'Administrator'}</strong>
+                            <span className="ann-role-tag">Admin</span>
+                            {isPinned && (
+                              <span className="ann-pinned-tag">
+                                <Pin size={11} /> Pinned
+                              </span>
+                            )}
+                            {isAdmin && (Number(ann.email_sent_count) > 0 || ann.email_sent_at) && (
+                              <span
+                                className="ann-emailed-tag"
+                                title={
+                                  ann.email_sent_at
+                                    ? `Last emailed to ${ann.email_sent_count || 0} recipient(s) on ${formatDateTime(ann.email_sent_at)}`
+                                    : `Emailed to ${ann.email_sent_count || 0} recipient(s)`
+                                }
+                              >
+                                <MailCheck size={11} />
+                                Emailed ({ann.email_sent_count || 0})
+                              </span>
+                            )}
+                          </div>
+                          <span className="ann-timestamp" title={formatDateTime(ann.created_at)}>
+                            {formatRelativeTime(ann.created_at)} • {formatDateTime(ann.created_at)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {isAdmin && (
+                        <div className="ann-admin-controls">
+                          <button
+                            type="button"
+                            className="ann-icon-btn email"
+                            onClick={() => openSendEmailModal(ann)}
+                            title="Send announcement to employees' email"
+                          >
+                            <Mail size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`ann-icon-btn ${isPinned ? 'is-active' : ''}`}
+                            onClick={() => handleTogglePin(ann)}
+                            title={isPinned ? 'Unpin announcement' : 'Pin announcement'}
+                          >
+                            {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="ann-icon-btn"
+                            onClick={() => openEditModal(ann)}
+                            title="Edit announcement"
+                          >
+                            <Edit3 size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="ann-icon-btn danger"
+                            onClick={() => setDeleteTarget(ann)}
+                            title="Delete announcement"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <div>
-                      <div className="ann-author-meta">
-                        <strong>{ann.author_name || 'Administrator'}</strong>
-                        <span className="ann-role-tag">Admin</span>
-                        {Number(ann.is_pinned) === 1 && (
-                          <span className="ann-pinned-tag">
-                            <Pin size={11} /> Pinned
-                          </span>
-                        )}
-                      </div>
-                      <span className="ann-timestamp">{formatDateTime(ann.created_at)}</span>
-                    </div>
-                  </div>
-
-                  {isAdmin && (
-                    <div className="ann-admin-controls">
-                      <button
-                        type="button"
-                        className={`ann-icon-btn ${Number(ann.is_pinned) === 1 ? 'is-active' : ''}`}
-                        onClick={() => handleTogglePin(ann)}
-                        title={Number(ann.is_pinned) === 1 ? 'Unpin announcement' : 'Pin announcement'}
-                      >
-                        {Number(ann.is_pinned) === 1 ? <PinOff size={16} /> : <Pin size={16} />}
-                      </button>
-                      <button
-                        type="button"
-                        className="ann-icon-btn"
-                        onClick={() => openEditModal(ann)}
-                        title="Edit announcement"
-                      >
-                        <Edit3 size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        className="ann-icon-btn danger"
-                        onClick={() => setDeleteTarget(ann)}
-                        title="Delete announcement"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  )}
-                </div>
 
                     <div className="ann-card-body">
                       <div className="ann-text-content">
@@ -1246,7 +1278,123 @@ const AnnouncementsPage = () => {
                   Cancel
                 </button>
                 <button type="submit" className="ann-submit-btn" disabled={submitting}>
-                  {submitting ? 'Publishing...' : (editingAnnouncement ? 'Save Changes' : 'Publish & Notify All')}
+                  {submitting ? (
+                    <>
+                      <Loader2 size={15} className="ann-spin" />
+                      <span>
+                        {formSendEmail
+                          ? (editingAnnouncement ? 'Saving & Emailing...' : 'Publishing & Emailing...')
+                          : (editingAnnouncement ? 'Saving...' : 'Publishing...')}
+                      </span>
+                    </>
+                  ) : (
+                    <span>
+                      {editingAnnouncement
+                        ? (formSendEmail ? 'Save & Email Employees' : 'Save Changes')
+                        : (formSendEmail ? 'Publish & Email Employees' : 'Publish & Notify All')}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Send Existing Announcement via Email Modal */}
+      {isAdmin && emailTarget && (
+        <div className="ann-modal-overlay" onClick={(e) => e.target === e.currentTarget && closeSendEmailModal()}>
+          <div className="ann-modal" role="dialog" aria-modal="true">
+            <div className="ann-modal-header">
+              <div className="ann-modal-title-group">
+                <div className="ann-modal-icon email">
+                  <Mail size={18} />
+                </div>
+                <div>
+                  <h3>Send Announcement to Email</h3>
+                  <p>Deliver this announcement directly to employees&apos; email inboxes.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="ann-modal-close"
+                onClick={closeSendEmailModal}
+                disabled={sendModalSubmitting}
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form className="ann-modal-form" onSubmit={handleSendExistingEmail}>
+              {sendModalError && (
+                <div className="ann-feedback-banner error">
+                  <AlertCircle size={18} />
+                  <span>{sendModalError}</span>
+                </div>
+              )}
+
+              <div className="ann-send-preview-card">
+                <div className="ann-send-preview-top">
+                  <strong>{emailTarget.title}</strong>
+                  {emailTarget.email_sent_at && (
+                    <span className="ann-emailed-tag">
+                      <MailCheck size={11} />
+                      Previously emailed ({emailTarget.email_sent_count || 0}) • {formatDateTime(emailTarget.email_sent_at)}
+                    </span>
+                  )}
+                </div>
+                <p>{emailTarget.description}</p>
+              </div>
+
+              <AnnouncementEmailOptions
+                senderEmails={senderEmails}
+                fromEmail={sendModalFromEmail}
+                onFromEmailChange={setSendModalFromEmail}
+                categoryPreset={sendModalCategoryPreset}
+                onCategoryPresetChange={setSendModalCategoryPreset}
+                customCategory={sendModalCustomCategory}
+                onCustomCategoryChange={setSendModalCustomCategory}
+                sendScope={sendModalScope}
+                onSendScopeChange={setSendModalScope}
+                activeEmployees={activeEmployees}
+                registeredEmployees={registeredEmployees}
+                unregisteredEmployees={unregisteredEmployees}
+                selectedIds={sendModalSelectedIds}
+                onToggleEmployee={toggleSendModalEmployee}
+                onSelectAllRegistered={() =>
+                  setSendModalSelectedIds(registeredEmployees.map((emp) => emp.id))
+                }
+                onClearSelected={() => setSendModalSelectedIds([])}
+                hasImage={Boolean(emailTarget.image_path)}
+                disabled={sendModalSubmitting}
+              />
+
+              <div className="ann-modal-footer">
+                <button
+                  type="button"
+                  className="ann-cancel-btn"
+                  onClick={closeSendEmailModal}
+                  disabled={sendModalSubmitting}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="ann-submit-btn email" disabled={sendModalSubmitting}>
+                  {sendModalSubmitting ? (
+                    <>
+                      <Loader2 size={15} className="ann-spin" />
+                      <span>Sending Emails...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send size={15} />
+                      <span>
+                        {sendModalScope === 'all'
+                          ? `Send Email to All (${registeredEmployees.length})`
+                          : `Send Email (${sendModalSelectedIds.length})`}
+                      </span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>
