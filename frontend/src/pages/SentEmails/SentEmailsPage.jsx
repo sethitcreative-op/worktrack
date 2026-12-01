@@ -193,10 +193,15 @@ const SentEmailsPage = () => {
     }
   };
 
-  const renderPreviewHtml = (html) => {
+  const renderPreviewHtml = (html, emailObj = null) => {
     if (!html) return '<p style="font-family: sans-serif; padding: 20px;">No HTML body stored.</p>';
     const logoUrl = `${window.location.origin}/img/logo.jpg`;
-    return html.replace(/cid:worktrack_logo/g, logoUrl);
+    let rendered = html.replace(/cid:worktrack_logo/g, logoUrl);
+    if (emailObj?.id && emailObj?.attachment_exists) {
+      const attUrl = getDownloadUrl(emailObj.id, 'attachment', true);
+      rendered = rendered.replace(/cid:announcement_image/g, attUrl);
+    }
+    return rendered;
   };
 
   if (!isAdmin) {
@@ -656,7 +661,7 @@ const SentEmailsPage = () => {
                     title="Stored Email Preview"
                     className="inspector-preview-frame"
                     sandbox=""
-                    srcDoc={renderPreviewHtml(selectedEmail.message_html)}
+                    srcDoc={renderPreviewHtml(selectedEmail.message_html, selectedEmail)}
                   />
                 )}
               </div>

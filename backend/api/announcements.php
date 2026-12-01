@@ -3,6 +3,7 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once '../config/logger.php';
+require_once __DIR__ . '/email_helper.php';
 
 header("Content-Type: application/json; charset=UTF-8");
 
@@ -49,6 +50,26 @@ function ensureAnnouncementsSchema(PDO $conn): void {
             KEY idx_ann_comments_ann (announcement_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
     ");
+
+    // Self-healing optional email tracking columns on announcements
+    try {
+        $colsStmt = $conn->query("SHOW COLUMNS FROM announcements");
+        $existingCols = $colsStmt ? $colsStmt->fetchAll(PDO::FETCH_COLUMN) : [];
+        if (!in_array('email_sent_at', $existingCols, true)) {
+            $conn->exec("ALTER TABLE announcements ADD COLUMN email_sent_at DATETIME NULL");
+        }
+        if (!in_array('email_sent_count', $existingCols, true)) {
+            $conn->exec("ALTER TABLE announcements ADD COLUMN email_sent_count INT(11) NOT NULL DEFAULT 0");
+        }
+        if (!in_array('email_sent_scope', $existingCols, true)) {
+            $conn->exec("ALTER TABLE announcements ADD COLUMN email_sent_scope VARCHAR(20) NULL");
+        }
+        if (!in_array('sent_email_id', $existingCols, true)) {
+            $conn->exec("ALTER TABLE announcements ADD COLUMN sent_email_id INT(11) NULL");
+        }
+    } catch (Throwable $colEx) {
+        error_log("Announcement email columns migration warning: " . $colEx->getMessage());
+    }
 
     $done = true;
 }
@@ -134,13 +155,170 @@ function uploadAnnouncementImage(array $file): array {
 
 function fetchUserRecord(PDO $conn, int $userId): ?array {
     if ($userId <= 0) return null;
-    $stmt = $conn->prepare("SELECT id, full_name, role, is_active, profile_picture FROM users WHERE id = :id LIMIT 1");
+    $stmt = $conn->prepare("SELECT id, full_name, email, role, is_active, profile_picture FROM users WHERE id = :id LIMIT 1");
     $stmt->execute([':id' => $userId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$row || (int)($row['is_active'] ?? 1) !== 1) {
         return null;
     }
     return $row;
+}
+
+function parseTruthyFlag($value): bool {
+    if (is_bool($value)) return $value;
+    if (is_int($value) || is_float($value)) return (int)$value === 1;
+    $str = strtolower(trim((string)$value));
+    return in_array($str, ['1', 'true', 'yes', 'on'], true);
+}
+
+function parseRecipientUserIds($raw): array {
+    if (is_array($raw)) {
+        return array_values(array_unique(array_filter(array_map('intval', $raw), static fn($id) => $id > 0)));
+    }
+    $str = trim((string)$raw);
+    if ($str === '') return [];
+    $decoded = json_decode($str, true);
+    if (is_array($decoded)) {
+        return array_values(array_unique(array_filter(array_map('intval', $decoded), static fn($id) => $id > 0)));
+    }
+    $parts = explode(',', $str);
+    return array_values(array_unique(array_filter(array_map('intval', $parts), static fn($id) => $id > 0)));
+}
+
+/**
+ * Safely email an announcement (embedding & attaching its image if present)
+ * and update announcement email tracking metadata on success.
+ */
+function dispatchAnnouncementEmail(
+    PDO $conn,
+    array $admin,
+    int $announcementId,
+    string $title,
+    string $description,
+    ?string $imagePath,
+    array $opts
+): array {
+    $availableSenders = getAvailableSenderEmails();
+    $requestedFrom = trim((string)($opts['from_email'] ?? ''));
+
+    if ($requestedFrom !== '' && in_array($requestedFrom, $availableSenders, true)) {
+        $fromEmail = $requestedFrom;
+    } elseif (!empty($admin['email']) && in_array(trim((string)$admin['email']), $availableSenders, true)) {
+        $fromEmail = trim((string)$admin['email']);
+    } elseif (!empty($availableSenders)) {
+        $fromEmail = $availableSenders[0];
+    } else {
+        return [
+            'email_requested' => true,
+            'email_status' => 'error',
+            'message' => 'No configured email sender accounts are available.',
+            'sent_count' => 0,
+            'failed_count' => 0,
+            'skipped_unregistered' => 0,
+            'failed_recipients' => [],
+            'saved_email_id' => null,
+        ];
+    }
+
+    $announcementType = trim((string)($opts['announcement_type'] ?? ''));
+    if ($announcementType === '') {
+        $announcementType = 'General Announcement';
+    }
+
+    $sendScope = strtolower(trim((string)($opts['send_scope'] ?? 'all')));
+    $sendScope = ($sendScope === 'specific') ? 'specific' : 'all';
+
+    $recipientUserIds = parseRecipientUserIds($opts['recipient_user_ids'] ?? []);
+    $recipientEmails = trim((string)($opts['recipient'] ?? ''));
+
+    $resolvedImageFile = resolveAnnouncementImageFile($imagePath);
+    $imageFileName = $resolvedImageFile ? basename($resolvedImageFile) : '';
+
+    try {
+        $sendResult = sendWorktrackEmail($conn, [
+            'from_email'                 => $fromEmail,
+            'mode'                       => 'announcement',
+            'announcement_type'          => $announcementType,
+            'send_scope'                 => $sendScope,
+            'recipient'                  => $recipientEmails,
+            'recipient_user_ids'         => $recipientUserIds,
+            'subject'                    => $title,
+            'message'                    => $description,
+            'is_plain_text'              => true,
+            'sent_by'                    => (int)$admin['id'],
+            'sender_display_name'        => 'WorkTrack Announcements',
+            'attachment_path'            => $resolvedImageFile ?: '',
+            'attachment_name'            => $imageFileName,
+            'attachment_is_uploaded_tmp' => false,
+            'embed_image_path'           => $resolvedImageFile ?: '',
+            'embed_image_name'           => $imageFileName,
+            'log_note_prefix'            => "[Announcement #{$announcementId}]",
+        ]);
+    } catch (Throwable $ex) {
+        error_log("Announcement #{$announcementId} email dispatch exception: " . $ex->getMessage());
+        return [
+            'email_requested' => true,
+            'email_status' => 'error',
+            'message' => 'Email delivery error: ' . $ex->getMessage(),
+            'sent_count' => 0,
+            'failed_count' => 0,
+            'skipped_unregistered' => 0,
+            'failed_recipients' => [],
+            'saved_email_id' => null,
+        ];
+    }
+
+    $sentCount = (int)($sendResult['sent_count'] ?? 0);
+    $failedCount = (int)($sendResult['failed_count'] ?? 0);
+    $skippedUnregistered = (int)($sendResult['skipped_unregistered'] ?? 0);
+    $savedEmailId = isset($sendResult['saved_email_id']) ? (int)$sendResult['saved_email_id'] : null;
+
+    if (($sendResult['status'] ?? 'error') === 'success' && $sentCount > 0) {
+        try {
+            $updMeta = $conn->prepare("
+                UPDATE announcements
+                SET email_sent_at = NOW(),
+                    email_sent_count = :cnt,
+                    email_sent_scope = :scope,
+                    sent_email_id = :seid
+                WHERE id = :id
+            ");
+            $updMeta->execute([
+                ':cnt'   => $sentCount,
+                ':scope' => $sendScope,
+                ':seid'  => $savedEmailId ?: null,
+                ':id'    => $announcementId,
+            ]);
+        } catch (Throwable $metaEx) {
+            error_log("Failed updating announcement email tracking columns: " . $metaEx->getMessage());
+        }
+
+        return [
+            'email_requested' => true,
+            'email_status' => $failedCount > 0 ? 'partial' : 'success',
+            'message' => (string)($sendResult['message'] ?? "Announcement emailed to {$sentCount} employee(s)."),
+            'sent_count' => $sentCount,
+            'failed_count' => $failedCount,
+            'skipped_unregistered' => $skippedUnregistered,
+            'failed_recipients' => $sendResult['failed_recipients'] ?? [],
+            'saved_email_id' => $savedEmailId,
+            'from_email' => $fromEmail,
+            'send_scope' => $sendScope,
+        ];
+    }
+
+    return [
+        'email_requested' => true,
+        'email_status' => 'error',
+        'message' => (string)($sendResult['message'] ?? 'Unable to send announcement email.'),
+        'sent_count' => $sentCount,
+        'failed_count' => $failedCount,
+        'skipped_unregistered' => $skippedUnregistered,
+        'failed_recipients' => $sendResult['failed_recipients'] ?? [],
+        'saved_email_id' => $savedEmailId,
+        'from_email' => $fromEmail,
+        'send_scope' => $sendScope,
+    ];
 }
 
 function requireAdminUser(PDO $conn, int $userId): array {
@@ -418,12 +596,13 @@ try {
                 error_log("Announcement notification fan-out error: " . $notifEx->getMessage());
             }
 
-            logAction($conn, $admin['id'], 'CREATE_ANNOUNCEMENT', "Posted announcement #{$announcementId}: {$title}");
+            logAction($conn, $admin['id'], 'CREATE_ANNOUNCEMENT', "Posted global announcement #{$announcementId}: {$title}");
 
             echo json_encode([
                 "status" => "success",
-                "message" => "Announcement posted and all employees have been notified.",
+                "message" => "Global announcement posted and all employees have been notified.",
                 "id" => $announcementId,
+                "email_result" => $emailResult,
             ]);
             exit;
         }
@@ -483,7 +662,90 @@ try {
 
             logAction($conn, $admin['id'], 'UPDATE_ANNOUNCEMENT', "Updated announcement #{$announcementId}: {$title}");
 
-            echo json_encode(["status" => "success", "message" => "Announcement updated."]);
+            $sendEmail = parseTruthyFlag($_POST['send_email'] ?? $json['send_email'] ?? false);
+            $emailResult = null;
+            $responseMessage = "Announcement updated.";
+
+            if ($sendEmail) {
+                $emailResult = dispatchAnnouncementEmail(
+                    $conn,
+                    $admin,
+                    $announcementId,
+                    $title,
+                    $description,
+                    $imagePath,
+                    [
+                        'from_email'         => $_POST['from_email'] ?? $json['from_email'] ?? '',
+                        'announcement_type'  => $_POST['announcement_type'] ?? $json['announcement_type'] ?? '',
+                        'send_scope'         => $_POST['send_scope'] ?? $json['send_scope'] ?? 'all',
+                        'recipient_user_ids' => $_POST['recipient_user_ids'] ?? $json['recipient_user_ids'] ?? [],
+                        'recipient'          => $_POST['recipient'] ?? $json['recipient'] ?? '',
+                    ]
+                );
+
+                if ($emailResult['email_status'] === 'success') {
+                    $responseMessage = "Announcement updated. " . $emailResult['message'];
+                } elseif ($emailResult['email_status'] === 'partial') {
+                    $responseMessage = "Announcement updated, with partial email delivery: " . $emailResult['message'];
+                } else {
+                    $responseMessage = "Announcement updated, but email delivery failed: " . $emailResult['message'];
+                }
+            }
+
+            echo json_encode([
+                "status" => "success",
+                "message" => $responseMessage,
+                "email_result" => $emailResult,
+            ]);
+            exit;
+        }
+
+        if ($action === 'send_email') {
+            $admin = requireAdminUser($conn, $userId);
+            $announcementId = (int)($_POST['id'] ?? $json['id'] ?? 0);
+            if ($announcementId <= 0) {
+                echo json_encode(["status" => "error", "message" => "Announcement ID is required."]);
+                exit;
+            }
+
+            $existingStmt = $conn->prepare("SELECT * FROM announcements WHERE id = :id LIMIT 1");
+            $existingStmt->execute([':id' => $announcementId]);
+            $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$existing) {
+                echo json_encode(["status" => "error", "message" => "Announcement not found."]);
+                exit;
+            }
+
+            $emailResult = dispatchAnnouncementEmail(
+                $conn,
+                $admin,
+                $announcementId,
+                (string)$existing['title'],
+                (string)$existing['description'],
+                $existing['image_path'] ?? null,
+                [
+                    'from_email'         => $_POST['from_email'] ?? $json['from_email'] ?? '',
+                    'announcement_type'  => $_POST['announcement_type'] ?? $json['announcement_type'] ?? '',
+                    'send_scope'         => $_POST['send_scope'] ?? $json['send_scope'] ?? 'all',
+                    'recipient_user_ids' => $_POST['recipient_user_ids'] ?? $json['recipient_user_ids'] ?? [],
+                    'recipient'          => $_POST['recipient'] ?? $json['recipient'] ?? '',
+                ]
+            );
+
+            if ($emailResult['email_status'] === 'error') {
+                echo json_encode([
+                    "status" => "error",
+                    "message" => $emailResult['message'],
+                    "email_result" => $emailResult,
+                ]);
+                exit;
+            }
+
+            echo json_encode([
+                "status" => "success",
+                "message" => $emailResult['message'],
+                "email_result" => $emailResult,
+            ]);
             exit;
         }
 
