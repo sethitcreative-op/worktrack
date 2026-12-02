@@ -841,12 +841,14 @@ const EmployeeManagement = () => {
                             <div className="contact-stack">
                               {emp.email && (
                                 <span className="contact-line" title={emp.email}>
-                                  <Mail size={12} /> {emp.email}
+                                  <Mail size={12} />
+                                  <span className="contact-text">{emp.email}</span>
                                 </span>
                               )}
                               {emp.phone && (
-                                <span className="contact-line muted">
-                                  <Phone size={12} /> {emp.phone}
+                                <span className="contact-line muted" title={emp.phone}>
+                                  <Phone size={12} />
+                                  <span className="contact-text">{emp.phone}</span>
                                 </span>
                               )}
                             </div>
