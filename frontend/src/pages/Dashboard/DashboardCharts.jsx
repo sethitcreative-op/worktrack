@@ -5,8 +5,6 @@ import {
   Area,
   BarChart,
   Bar,
-  ComposedChart,
-  Line,
   PieChart,
   Pie,
   Cell,
@@ -49,8 +47,9 @@ export const KpiSparkline = ({ data, dataKey, color, gradientId }) => {
   );
 };
 
-const AnalyticsTooltip = ({ active, payload, label, mode }) => {
+const AnalyticsTooltip = ({ active, payload, label, mode, isEmployee = false }) => {
   if (!active || !payload || payload.length === 0) return null;
+  const point = payload[0]?.payload;
 
   return (
     <div className="dash-tooltip">
@@ -66,6 +65,8 @@ const AnalyticsTooltip = ({ active, payload, label, mode }) => {
             entry.dataKey === 'totalHours'
           ) {
             formattedVal = `${Number(entry.value || 0).toFixed(1)}h`;
+          } else if (entry.dataKey === 'headcount') {
+            formattedVal = `${Number(entry.value || 0)} staff`;
           } else if (entry.dataKey === 'attendanceRate') {
             formattedVal = `${Number(entry.value || 0).toFixed(0)}%`;
           }
@@ -79,6 +80,20 @@ const AnalyticsTooltip = ({ active, payload, label, mode }) => {
             </div>
           );
         })}
+        {mode === 'hours' && point && (
+          <div className="dash-tooltip-summary">
+            <div className="dash-tooltip-row">
+              <span className="dash-tooltip-label">Total Hours</span>
+              <span className="dash-tooltip-value">{Number(point.totalHours || 0).toFixed(1)}h</span>
+            </div>
+            {!isEmployee && (
+              <div className="dash-tooltip-row">
+                <span className="dash-tooltip-label">Clocked-In Staff</span>
+                <span className="dash-tooltip-value">{Number(point.headcount || 0)}</span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -97,7 +112,7 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
     <div className="primary-chart-wrap">
       <ResponsiveContainer width="100%" height={290}>
         {mode === 'hours' ? (
-          <ComposedChart data={data} margin={{ top: 10, right: isEmployee ? 12 : 8, left: 4, bottom: 0 }}>
+          <BarChart data={data} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--dash-grid)" vertical={false} />
             <XAxis
               dataKey="date"
@@ -108,7 +123,6 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
               minTickGap={22}
             />
             <YAxis
-              yAxisId="left"
               width={54}
               tick={{ fill: 'var(--dash-axis-text, #94a3b8)', fontSize: 11 }}
               axisLine={false}
@@ -127,32 +141,11 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
                 },
               }}
             />
-            {!isEmployee && (
-              <YAxis
-                yAxisId="right"
-                orientation="right"
-                width={58}
-                tick={{ fill: 'var(--dash-axis-text, #94a3b8)', fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-                allowDecimals={false}
-                label={{
-                  value: 'Headcount',
-                  angle: 90,
-                  position: 'insideRight',
-                  offset: 6,
-                  style: {
-                    fill: 'var(--dash-axis-text, #94a3b8)',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    textAnchor: 'middle',
-                  },
-                }}
-              />
-            )}
-            <Tooltip content={<AnalyticsTooltip mode={mode} />} cursor={{ fill: 'var(--dash-hover)' }} />
+            <Tooltip
+              content={<AnalyticsTooltip mode={mode} isEmployee={isEmployee} />}
+              cursor={{ fill: 'var(--dash-hover)' }}
+            />
             <Bar
-              yAxisId="left"
               dataKey="regularHours"
               name="Regular Hours"
               stackId="hours"
@@ -163,7 +156,6 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
               animationEasing="ease-out"
             />
             <Bar
-              yAxisId="left"
               dataKey="overtimeHours"
               name="Overtime Hours"
               stackId="hours"
@@ -173,34 +165,57 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
               animationDuration={650}
               animationEasing="ease-out"
             />
-            {isEmployee ? (
-              <Line
-                yAxisId="left"
-                type="monotone"
-                dataKey="totalHours"
-                name="Total Hours"
-                stroke="#10b981"
-                strokeWidth={2}
-                dot={data.length === 1 ? { r: 4, strokeWidth: 0, fill: '#10b981' } : false}
-                activeDot={{ r: 4, strokeWidth: 0, fill: '#10b981' }}
-                animationDuration={700}
-                animationEasing="ease-out"
-              />
-            ) : (
-              <Line
-                yAxisId="right"
-                type="monotone"
-                dataKey="headcount"
-                name="Clocked-In Staff"
-                stroke="#10b981"
-                strokeWidth={2}
-                dot={data.length === 1 ? { r: 4, strokeWidth: 0, fill: '#10b981' } : false}
-                activeDot={{ r: 4, strokeWidth: 0, fill: '#10b981' }}
-                animationDuration={700}
-                animationEasing="ease-out"
-              />
-            )}
-          </ComposedChart>
+          </BarChart>
+        ) : mode === 'headcount' ? (
+          <AreaChart data={data} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
+            <defs>
+              <linearGradient id="headcountGradient" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#10b981" stopOpacity={0.32} />
+                <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--dash-grid)" vertical={false} />
+            <XAxis
+              dataKey="date"
+              tickFormatter={formatShortDate}
+              tick={{ fill: 'var(--dash-axis-text, #94a3b8)', fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              minTickGap={22}
+            />
+            <YAxis
+              width={48}
+              tick={{ fill: 'var(--dash-axis-text, #94a3b8)', fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              allowDecimals={false}
+              label={{
+                value: 'Staff',
+                angle: -90,
+                position: 'insideLeft',
+                offset: 6,
+                style: {
+                  fill: 'var(--dash-axis-text, #94a3b8)',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  textAnchor: 'middle',
+                },
+              }}
+            />
+            <Tooltip content={<AnalyticsTooltip mode={mode} isEmployee={isEmployee} />} />
+            <Area
+              type="monotone"
+              dataKey="headcount"
+              name="Clocked-In Staff"
+              stroke="#10b981"
+              strokeWidth={2.25}
+              fill="url(#headcountGradient)"
+              dot={data.length === 1 ? { r: 4, fill: '#10b981', strokeWidth: 2, stroke: '#fff' } : false}
+              activeDot={{ r: 5, fill: '#10b981', strokeWidth: 2, stroke: '#fff' }}
+              animationDuration={600}
+              animationEasing="ease-out"
+            />
+          </AreaChart>
         ) : mode === 'attendance' ? (
           <BarChart data={data} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--dash-grid)" vertical={false} />
@@ -332,6 +347,24 @@ export const DistributionDonut = ({ data, centerLabel, centerValue }) => {
   );
 };
 
+const renderLeaveYAxisTick = ({ y, payload }) => {
+  const label = String(payload?.value || '');
+  const display = label.length > 18 ? `${label.slice(0, 17)}…` : label;
+  return (
+    <text
+      x={0}
+      y={y}
+      dy={4}
+      textAnchor="start"
+      fill="var(--text-main)"
+      fontSize={11.5}
+      fontWeight={500}
+    >
+      {display}
+    </text>
+  );
+};
+
 export const LeaveBreakdownChart = ({ data }) => {
   if (!data || data.length === 0) {
     return (
@@ -341,10 +374,14 @@ export const LeaveBreakdownChart = ({ data }) => {
     );
   }
 
+  const maxLabelLen = data.reduce((max, item) => Math.max(max, String(item.type || '').length), 0);
+  const yAxisWidth = Math.min(132, Math.max(68, Math.round(maxLabelLen * 6.8) + 14));
+  const chartHeight = Math.max(145, Math.min(210, data.length * 48 + 32));
+
   return (
     <div className="leave-chart-wrap">
-      <ResponsiveContainer width="100%" height={180}>
-        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 4 }}>
+      <ResponsiveContainer width="100%" height={chartHeight}>
+        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--dash-grid)" horizontal={false} />
           <XAxis
             type="number"
@@ -356,8 +393,8 @@ export const LeaveBreakdownChart = ({ data }) => {
           <YAxis
             type="category"
             dataKey="type"
-            width={110}
-            tick={{ fill: 'var(--text-main)', fontSize: 11 }}
+            width={yAxisWidth}
+            tick={renderLeaveYAxisTick}
             axisLine={false}
             tickLine={false}
           />

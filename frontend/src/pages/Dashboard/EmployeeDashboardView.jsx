@@ -200,9 +200,6 @@ const EmployeeDashboardView = ({
                   <i className="swatch" style={{ background: '#f59e0b' }} /> Overtime (
                   {formatHours(kpiSummary.overtimeHours)})
                 </span>
-                <span className="legend-item">
-                  <i className="swatch line" style={{ background: '#10b981' }} /> Total Daily Hours
-                </span>
               </>
             )}
             {primaryChartMode === 'attendance' && (

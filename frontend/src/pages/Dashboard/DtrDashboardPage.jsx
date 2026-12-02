@@ -1374,6 +1374,13 @@ const DtrDashboardPage = () => {
                   </button>
                   <button
                     type="button"
+                    className={`seg-btn ${primaryChartMode === 'headcount' ? 'active' : ''}`}
+                    onClick={() => setPrimaryChartMode('headcount')}
+                  >
+                    Headcount
+                  </button>
+                  <button
+                    type="button"
                     className={`seg-btn ${primaryChartMode === 'attendance' ? 'active' : ''}`}
                     onClick={() => setPrimaryChartMode('attendance')}
                   >
@@ -1400,10 +1407,12 @@ const DtrDashboardPage = () => {
                       <i className="swatch" style={{ background: '#f59e0b' }} /> Overtime (
                       {formatHours(kpiSummary.overtimeHours)})
                     </span>
-                    <span className="legend-item">
-                      <i className="swatch line" style={{ background: '#10b981' }} /> Clocked-In Headcount
-                    </span>
                   </>
+                )}
+                {primaryChartMode === 'headcount' && (
+                  <span className="legend-item">
+                    <i className="swatch line" style={{ background: '#10b981' }} /> Clocked-In Headcount
+                  </span>
                 )}
                 {primaryChartMode === 'attendance' && (
                   <>
@@ -1597,6 +1606,20 @@ const DtrDashboardPage = () => {
                 )}
               </div>
 
+              {isAdmin && (
+                <div className="chart-legend-strip lb-legend-strip">
+                  <span className="legend-item">
+                    <i className="swatch lb-swatch-timed" /> Timed
+                  </span>
+                  <span className="legend-item">
+                    <i className="swatch lb-swatch-fixed" /> Fixed
+                  </span>
+                  <span className="legend-item">
+                    <i className="swatch lb-swatch-ot" /> Overtime
+                  </span>
+                </div>
+              )}
+
               <div className="leaderboard-table-wrap">
                 {employeeLeaderboard.items.length === 0 ? (
                   <div className="chart-empty-state compact">No matching employee records.</div>
@@ -1604,8 +1627,10 @@ const DtrDashboardPage = () => {
                   <div className="leaderboard-list">
                     {employeeLeaderboard.items.map((emp) => {
                       const avatarUrl = resolveAvatarUrl(emp.profile_picture, API_BASE);
-                      const regPct = Math.round((emp.regularHours / employeeLeaderboard.maxHours) * 100);
-                      const otPct = Math.round((emp.overtimeHours / employeeLeaderboard.maxHours) * 100);
+                      const empType = (emp.employee_type || 'Timed').toLowerCase() === 'fixed' ? 'fixed' : 'timed';
+                      const maxHrs = employeeLeaderboard.maxHours || 1;
+                      const regPct = Math.min(100, (emp.regularHours / maxHrs) * 100);
+                      const otPct = Math.max(0, Math.min(100 - regPct, (emp.overtimeHours / maxHrs) * 100));
                       const online = isEmployeeOnline(emp.last_active);
                       return (
                         <button
@@ -1630,7 +1655,7 @@ const DtrDashboardPage = () => {
                             <div className="lb-name-block">
                               <span className="lb-name">{emp.full_name}</span>
                               <span className="lb-meta">
-                                <span className={`type-pill ${emp.employee_type.toLowerCase()}`}>
+                                <span className={`type-pill ${empType}`}>
                                   {emp.employee_type}
                                 </span>
                                 <span>{emp.presentDays}d present</span>
@@ -1642,9 +1667,20 @@ const DtrDashboardPage = () => {
                           </div>
 
                           <div className="lb-bar-cell">
-                            <div className="lb-stacked-track" title={`Reg ${emp.regularHours.toFixed(1)}h · OT ${emp.overtimeHours.toFixed(1)}h`}>
-                              <div className="lb-bar-reg" style={{ width: `${regPct}%` }} />
-                              {otPct > 0 && <div className="lb-bar-ot" style={{ width: `${otPct}%` }} />}
+                            <div
+                              className={`lb-stacked-track is-${empType}`}
+                              title={`${emp.employee_type} · Reg ${emp.regularHours.toFixed(1)}h · OT ${emp.overtimeHours.toFixed(1)}h`}
+                            >
+                              <div
+                                className={`lb-bar-reg ${empType}`}
+                                style={{ width: `${regPct.toFixed(2)}%` }}
+                              />
+                              {otPct > 0 && (
+                                <div
+                                  className="lb-bar-ot"
+                                  style={{ width: `${otPct.toFixed(2)}%` }}
+                                />
+                              )}
                             </div>
                           </div>
 
