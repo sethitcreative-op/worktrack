@@ -94,28 +94,31 @@ if ($method === 'GET') {
         }
     }
 
-    // 3. Fetch Holidays and map them to virtual events
-    $queryHolidays = "SELECT * FROM holidays WHERE is_observed = 1";
-    $stmtHolidays = $conn->prepare($queryHolidays);
-    $stmtHolidays->execute();
-    $holidays = $stmtHolidays->fetchAll(PDO::FETCH_ASSOC);
-    
+    // 3. Fetch Holidays and map them to virtual events (skip for recycle bin and schedule tracker)
     $virtualHolidayEvents = [];
-    foreach ($holidays as $holiday) {
-        $virtualHolidayEvents[] = [
-            'id' => 'holiday_' . $holiday['id'],
-            'user_id' => 0, // System wide
-            'user_name' => 'System',
-            'title' => $holiday['name'],
-            'description' => 'Company Holiday',
-            'event_date' => $holiday['holiday_date'],
-            'event_type' => 'Holiday', // Let frontend handle mapping to HL if needed
-            'status' => 'approved',
-            'created_at' => $holiday['created_at'],
-            'schedule_option' => 'none',
-            '_isHoliday' => true,
-            '_isVirtual' => true
-        ];
+    if ($source !== 'recycle' && $source !== 'tracker') {
+        $queryHolidays = "SELECT * FROM holidays ORDER BY holiday_date ASC";
+        $stmtHolidays = $conn->prepare($queryHolidays);
+        $stmtHolidays->execute();
+        $holidays = $stmtHolidays->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($holidays as $holiday) {
+            $virtualHolidayEvents[] = [
+                'id' => 'holiday_' . $holiday['id'],
+                'user_id' => 0, // System wide
+                'user_name' => 'System',
+                'title' => $holiday['name'],
+                'description' => 'Company Holiday',
+                'event_date' => $holiday['holiday_date'],
+                'event_type' => 'Holiday', // Let frontend handle mapping to HL if needed
+                'status' => 'approved',
+                'created_at' => $holiday['created_at'],
+                'schedule_option' => 'none',
+                'is_observed' => (int)($holiday['is_observed'] ?? 0),
+                '_isHoliday' => true,
+                '_isVirtual' => true
+            ];
+        }
     }
 
     // Merge and sort

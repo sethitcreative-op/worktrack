@@ -51,8 +51,8 @@ const Sidebar = () => {
               setHasNewApproval(false);
             }
 
-            // Check for new tracker items (approved or pending)
-            const trackerEvents = events.filter(e => e.status !== 'rejected');
+            // Check for new tracker items (approved or pending), excluding system holiday entries
+            const trackerEvents = events.filter(e => e.status !== 'rejected' && !e._isHoliday);
             const tCount = trackerEvents.length;
             setTrackerCount(tCount);
             const lastSeenTracker = localStorage.getItem('calendarTrackerCount');

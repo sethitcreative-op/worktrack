@@ -356,7 +356,10 @@ const CalendarPage = () => {
     try {
       const res = await axios.get(`${API_BASE}/calendar.php?role=${user.role}&user_id=${user.id}`);
       if (res.data.status === 'success') {
-        const filteredEvents = res.data.data.filter(e => e.status !== 'rejected' && e.status !== 'pending');
+        // Exclude virtual holiday rows here since CalendarPage loads and manages holidays directly via holidays.php
+        const filteredEvents = res.data.data.filter(
+          e => e.status !== 'rejected' && e.status !== 'pending' && !e._isHoliday
+        );
         setEvents(filteredEvents);
       }
     } catch (err) {
