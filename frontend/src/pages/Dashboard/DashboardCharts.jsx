@@ -15,34 +15,72 @@ import {
 } from 'recharts';
 import { formatCurrency, formatShortDate } from './dashboardUtils';
 
-export const KpiSparkline = ({ data, dataKey, color, gradientId }) => {
-  if (!data || data.length === 0) {
-    return <div className="kpi-sparkline-empty" />;
+const SERIES_COLORS = {
+  regularHours: '#3b82f6',
+  overtimeHours: '#f59e0b',
+  totalHours: '#10b981',
+  headcount: '#10b981',
+  presentCount: '#10b981',
+  leaveCount: '#8b5cf6',
+  missingCount: '#f59e0b',
+  absentCount: '#ef4444',
+  payroll: '#10b981',
+};
+
+const renderStackedBarShape = (stackKeys) => (props) => {
+  const { x, y, width, height, fill, payload, dataKey } = props;
+  if (!width || !height || width <= 0 || height <= 0) return null;
+
+  const keyIndex = stackKeys.indexOf(dataKey);
+  const isTopSegment =
+    keyIndex === -1 ||
+    stackKeys.slice(keyIndex + 1).every((k) => Number(payload?.[k] || 0) <= 0);
+
+  if (!isTopSegment) {
+    return <rect x={x} y={y} width={width} height={height} fill={fill} />;
   }
 
+  const r = Math.min(5, width / 2, height);
+  const d = [
+    `M ${x},${y + height}`,
+    `L ${x},${y + r}`,
+    `Q ${x},${y} ${x + r},${y}`,
+    `L ${x + width - r},${y}`,
+    `Q ${x + width},${y} ${x + width},${y + r}`,
+    `L ${x + width},${y + height}`,
+    'Z',
+  ].join(' ');
+
+  return <path d={d} fill={fill} />;
+};
+
+const HOURS_STACK_KEYS = ['regularHours', 'overtimeHours'];
+const ATTENDANCE_STACK_KEYS = ['presentCount', 'leaveCount', 'missingCount', 'absentCount'];
+const renderHoursBar = renderStackedBarShape(HOURS_STACK_KEYS);
+const renderAttendanceBar = renderStackedBarShape(ATTENDANCE_STACK_KEYS);
+
+export const KpiMetricBar = ({ segments = [], emptyColor = 'var(--dash-hover)' }) => {
+  const total = segments.reduce((sum, seg) => sum + Math.max(0, Number(seg.value) || 0), 0);
+
   return (
-    <div className="kpi-sparkline">
-      <ResponsiveContainer width="100%" height={38}>
-        <AreaChart data={data} margin={{ top: 3, right: 2, left: 2, bottom: 2 }}>
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.28} />
-              <stop offset="100%" stopColor={color} stopOpacity={0.0} />
-            </linearGradient>
-          </defs>
-          <Area
-            type="monotone"
-            dataKey={dataKey}
-            stroke={color}
-            strokeWidth={1.75}
-            fill={`url(#${gradientId})`}
-            isAnimationActive={true}
-            animationDuration={550}
-            animationEasing="ease-out"
-            dot={data.length === 1 ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
+    <div className="kpi-meter-track" role="img" aria-label="Metric breakdown">
+      {total <= 0 ? (
+        <div className="kpi-meter-empty" style={{ background: emptyColor }} />
+      ) : (
+        segments.map((seg) => {
+          const val = Math.max(0, Number(seg.value) || 0);
+          if (val <= 0) return null;
+          const pct = (val / total) * 100;
+          return (
+            <div
+              key={seg.key}
+              className="kpi-meter-segment"
+              style={{ width: `${pct.toFixed(2)}%`, background: seg.background }}
+              title={seg.title}
+            />
+          );
+        })
+      )}
     </div>
   );
 };
@@ -70,10 +108,11 @@ const AnalyticsTooltip = ({ active, payload, label, mode, isEmployee = false }) 
           } else if (entry.dataKey === 'attendanceRate') {
             formattedVal = `${Number(entry.value || 0).toFixed(0)}%`;
           }
+          const dotColor = SERIES_COLORS[entry.dataKey] || entry.color;
           return (
             <div key={entry.dataKey} className="dash-tooltip-row">
               <span className="dash-tooltip-label">
-                <span className="dash-tooltip-dot" style={{ backgroundColor: entry.color }} />
+                <span className="dash-tooltip-dot" style={{ backgroundColor: dotColor }} />
                 {entry.name}
               </span>
               <span className="dash-tooltip-value">{formattedVal}</span>
@@ -112,14 +151,25 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
     <div className="primary-chart-wrap">
       <ResponsiveContainer width="100%" height={290}>
         {mode === 'hours' ? (
-          <BarChart data={data} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
+          <BarChart data={data} barCategoryGap="24%" margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
+            <defs>
+              <linearGradient id="barRegularGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#60a5fa" />
+                <stop offset="100%" stopColor="#2563eb" />
+              </linearGradient>
+              <linearGradient id="barOvertimeGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#fbbf24" />
+                <stop offset="100%" stopColor="#d97706" />
+              </linearGradient>
+            </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--dash-grid)" vertical={false} />
             <XAxis
               dataKey="date"
-              tickFormatter={formatShortDate}
+              tickFormatter={(v) => formatShortDate(v)}
               tick={{ fill: 'var(--dash-axis-text, #94a3b8)', fontSize: 11 }}
-              axisLine={false}
+              axisLine={{ stroke: 'var(--dash-grid)' }}
               tickLine={false}
+              tickMargin={8}
               minTickGap={22}
             />
             <YAxis
@@ -149,9 +199,9 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
               dataKey="regularHours"
               name="Regular Hours"
               stackId="hours"
-              fill="#3b82f6"
-              radius={[0, 0, 4, 4]}
-              maxBarSize={26}
+              fill="url(#barRegularGrad)"
+              shape={renderHoursBar}
+              maxBarSize={28}
               animationDuration={550}
               animationEasing="ease-out"
             />
@@ -159,9 +209,9 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
               dataKey="overtimeHours"
               name="Overtime Hours"
               stackId="hours"
-              fill="#f59e0b"
-              radius={[4, 4, 0, 0]}
-              maxBarSize={26}
+              fill="url(#barOvertimeGrad)"
+              shape={renderHoursBar}
+              maxBarSize={28}
               animationDuration={650}
               animationEasing="ease-out"
             />
@@ -177,10 +227,11 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
             <CartesianGrid strokeDasharray="3 3" stroke="var(--dash-grid)" vertical={false} />
             <XAxis
               dataKey="date"
-              tickFormatter={formatShortDate}
+              tickFormatter={(v) => formatShortDate(v)}
               tick={{ fill: 'var(--dash-axis-text, #94a3b8)', fontSize: 11 }}
-              axisLine={false}
+              axisLine={{ stroke: 'var(--dash-grid)' }}
               tickLine={false}
+              tickMargin={8}
               minTickGap={22}
             />
             <YAxis
@@ -217,14 +268,33 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
             />
           </AreaChart>
         ) : mode === 'attendance' ? (
-          <BarChart data={data} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+          <BarChart data={data} barCategoryGap="24%" margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+            <defs>
+              <linearGradient id="barPresentGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#34d399" />
+                <stop offset="100%" stopColor="#059669" />
+              </linearGradient>
+              <linearGradient id="barLeaveGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#a78bfa" />
+                <stop offset="100%" stopColor="#7c3aed" />
+              </linearGradient>
+              <linearGradient id="barMissingGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#fbbf24" />
+                <stop offset="100%" stopColor="#d97706" />
+              </linearGradient>
+              <linearGradient id="barAbsentGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#f87171" />
+                <stop offset="100%" stopColor="#dc2626" />
+              </linearGradient>
+            </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--dash-grid)" vertical={false} />
             <XAxis
               dataKey="date"
-              tickFormatter={formatShortDate}
+              tickFormatter={(v) => formatShortDate(v)}
               tick={{ fill: 'var(--dash-axis-text, #94a3b8)', fontSize: 11 }}
-              axisLine={false}
+              axisLine={{ stroke: 'var(--dash-grid)' }}
               tickLine={false}
+              tickMargin={8}
               minTickGap={22}
             />
             <YAxis
@@ -234,19 +304,10 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
               allowDecimals={false}
             />
             <Tooltip content={<AnalyticsTooltip mode={mode} />} cursor={{ fill: 'var(--dash-hover)' }} />
-            <Bar dataKey="presentCount" name="Present" stackId="att" fill="#10b981" maxBarSize={24} animationDuration={550} animationEasing="ease-out" />
-            <Bar dataKey="leaveCount" name="On Leave" stackId="att" fill="#8b5cf6" maxBarSize={24} animationDuration={600} animationEasing="ease-out" />
-            <Bar dataKey="missingCount" name="Missing Timeout" stackId="att" fill="#f59e0b" maxBarSize={24} animationDuration={650} animationEasing="ease-out" />
-            <Bar
-              dataKey="absentCount"
-              name="Absent"
-              stackId="att"
-              fill="#ef4444"
-              radius={[4, 4, 0, 0]}
-              maxBarSize={24}
-              animationDuration={700}
-              animationEasing="ease-out"
-            />
+            <Bar dataKey="presentCount" name="Present" stackId="att" fill="url(#barPresentGrad)" shape={renderAttendanceBar} maxBarSize={26} animationDuration={550} animationEasing="ease-out" />
+            <Bar dataKey="leaveCount" name="On Leave" stackId="att" fill="url(#barLeaveGrad)" shape={renderAttendanceBar} maxBarSize={26} animationDuration={600} animationEasing="ease-out" />
+            <Bar dataKey="missingCount" name="Missing Timeout" stackId="att" fill="url(#barMissingGrad)" shape={renderAttendanceBar} maxBarSize={26} animationDuration={650} animationEasing="ease-out" />
+            <Bar dataKey="absentCount" name="Absent" stackId="att" fill="url(#barAbsentGrad)" shape={renderAttendanceBar} maxBarSize={26} animationDuration={700} animationEasing="ease-out" />
           </BarChart>
         ) : (
           <AreaChart data={data} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
@@ -259,10 +320,11 @@ export const PrimaryTrendChart = ({ data, mode, isEmployee = false }) => {
             <CartesianGrid strokeDasharray="3 3" stroke="var(--dash-grid)" vertical={false} />
             <XAxis
               dataKey="date"
-              tickFormatter={formatShortDate}
+              tickFormatter={(v) => formatShortDate(v)}
               tick={{ fill: 'var(--dash-axis-text, #94a3b8)', fontSize: 11 }}
-              axisLine={false}
+              axisLine={{ stroke: 'var(--dash-grid)' }}
               tickLine={false}
+              tickMargin={8}
               minTickGap={22}
             />
             <YAxis

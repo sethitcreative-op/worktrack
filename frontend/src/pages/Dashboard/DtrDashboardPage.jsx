@@ -56,7 +56,7 @@ import {
 } from './dashboardUtils';
 import CustomWeekPicker from '../../components/common/CustomWeekPicker';
 import {
-  KpiSparkline,
+  KpiMetricBar,
   PrimaryTrendChart,
   DistributionDonut,
   LeaveBreakdownChart,
@@ -1226,13 +1226,33 @@ const DtrDashboardPage = () => {
               </div>
               <div className="kpi-value-row">
                 <div className="kpi-value">{kpiSummary.attendanceRate.toFixed(1)}%</div>
-                <KpiSparkline
-                  data={dailySeries}
-                  dataKey="attendanceRate"
-                  color="#10b981"
-                  gradientId="sparkAtt"
-                />
+                <span className="kpi-context-pill">
+                  {kpiSummary.presentCount + kpiSummary.missingTimeouts}/
+                  {kpiSummary.presentCount + kpiSummary.missingTimeouts + kpiSummary.absentCount} shifts
+                </span>
               </div>
+              <KpiMetricBar
+                segments={[
+                  {
+                    key: 'present',
+                    value: kpiSummary.presentCount,
+                    background: 'linear-gradient(90deg, #059669, #10b981, #34d399)',
+                    title: `Present: ${kpiSummary.presentCount}`,
+                  },
+                  {
+                    key: 'missing',
+                    value: kpiSummary.missingTimeouts,
+                    background: 'linear-gradient(90deg, #f59e0b, #fbbf24)',
+                    title: `Missing Timeout: ${kpiSummary.missingTimeouts}`,
+                  },
+                  {
+                    key: 'absent',
+                    value: kpiSummary.absentCount,
+                    background: 'linear-gradient(90deg, #ef4444, #f87171)',
+                    title: `Absent: ${kpiSummary.absentCount}`,
+                  },
+                ]}
+              />
               <div className="kpi-footer-meta">
                 <span className="meta-pill">
                   <span className="dot-emerald" />
@@ -1258,13 +1278,26 @@ const DtrDashboardPage = () => {
               </div>
               <div className="kpi-value-row">
                 <div className="kpi-value">{formatHours(kpiSummary.totalHours)}</div>
-                <KpiSparkline
-                  data={dailySeries}
-                  dataKey="totalHours"
-                  color="#3b82f6"
-                  gradientId="sparkHours"
-                />
+                <span className="kpi-context-pill">
+                  {Math.max(0, 100 - Math.round(kpiSummary.otSharePct))}% reg · {Math.round(kpiSummary.otSharePct)}% OT
+                </span>
               </div>
+              <KpiMetricBar
+                segments={[
+                  {
+                    key: 'regular',
+                    value: kpiSummary.regularHours,
+                    background: 'linear-gradient(90deg, #2563eb, #3b82f6, #06b6d4)',
+                    title: `Regular: ${formatHours(kpiSummary.regularHours)}`,
+                  },
+                  {
+                    key: 'overtime',
+                    value: kpiSummary.overtimeHours,
+                    background: 'linear-gradient(90deg, #f59e0b, #fbbf24)',
+                    title: `Overtime: ${formatHours(kpiSummary.overtimeHours)}`,
+                  },
+                ]}
+              />
               <div className="kpi-footer-meta">
                 <span className="meta-pill">{formatHours(kpiSummary.regularHours)} regular</span>
                 <span className={kpiSummary.otSharePct > 20 ? 'meta-pill warn' : 'meta-muted'}>
@@ -1285,13 +1318,26 @@ const DtrDashboardPage = () => {
               </div>
               <div className="kpi-value-row">
                 <div className="kpi-value">{formatCurrency(kpiSummary.totalPayroll, true)}</div>
-                <KpiSparkline
-                  data={dailySeries}
-                  dataKey="payroll"
-                  color="#8b5cf6"
-                  gradientId="sparkPay"
-                />
+                <span className="kpi-context-pill">
+                  {formatCurrency(bounds.days.length ? kpiSummary.totalPayroll / bounds.days.length : 0, true)}/day
+                </span>
               </div>
+              <KpiMetricBar
+                segments={[
+                  {
+                    key: 'base',
+                    value: kpiSummary.basePayroll,
+                    background: 'linear-gradient(90deg, #6d28d9, #8b5cf6, #c084fc)',
+                    title: `Base Earnings: ${formatCurrency(kpiSummary.basePayroll)}`,
+                  },
+                  {
+                    key: 'manualOt',
+                    value: kpiSummary.manualOt,
+                    background: 'linear-gradient(90deg, #f59e0b, #fbbf24)',
+                    title: `Manual OT: ${formatCurrency(kpiSummary.manualOt)}`,
+                  },
+                ]}
+              />
               <div className="kpi-footer-meta">
                 <span className="meta-pill">{formatCurrency(kpiSummary.avgEffectiveRate)}/hr avg</span>
                 <span className="manual-ot-meta">
@@ -1333,7 +1379,39 @@ const DtrDashboardPage = () => {
               </div>
               <div className="kpi-value-row">
                 <div className="kpi-value">{kpiSummary.pendingApprovals}</div>
+                <span className="kpi-context-pill">
+                  {kpiSummary.pendingApprovals + kpiSummary.missingTimeouts === 0
+                    ? '0 open'
+                    : `${kpiSummary.missingTimeouts} timeout${kpiSummary.missingTimeouts === 1 ? '' : 's'}`}
+                </span>
               </div>
+              <KpiMetricBar
+                segments={
+                  kpiSummary.pendingApprovals + kpiSummary.missingTimeouts === 0
+                    ? [
+                        {
+                          key: 'clear',
+                          value: 1,
+                          background: 'linear-gradient(90deg, #059669, #10b981, #34d399)',
+                          title: 'No pending approvals or timeouts',
+                        },
+                      ]
+                    : [
+                        {
+                          key: 'pending',
+                          value: kpiSummary.pendingApprovals,
+                          background: 'linear-gradient(90deg, #7c3aed, #a855f7)',
+                          title: `Pending Approvals: ${kpiSummary.pendingApprovals}`,
+                        },
+                        {
+                          key: 'timeouts',
+                          value: kpiSummary.missingTimeouts,
+                          background: 'linear-gradient(90deg, #f59e0b, #fbbf24)',
+                          title: `Missing Timeouts: ${kpiSummary.missingTimeouts}`,
+                        },
+                      ]
+                }
+              />
               <div className="kpi-footer-meta">
                 <div className="kpi-footer-stack">
                   <span className={kpiSummary.missingTimeouts > 0 ? 'meta-pill warn' : 'meta-muted'}>

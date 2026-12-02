@@ -547,12 +547,11 @@
 }
 
 .kpi-value-row {
-  flex: 1;
   display: flex;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 44px;
+  gap: 10px;
+  min-height: 36px;
 }
 
 .kpi-value {
@@ -563,12 +562,40 @@
   line-height: 1.05;
 }
 
-.kpi-sparkline {
-  width: 104px;
-  height: 38px;
-  flex-shrink: 0;
-  align-self: flex-end;
-  margin-bottom: -2px;
+.kpi-context-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--dash-muted);
+  background: var(--dash-surface-elevated);
+  border: 1px solid var(--dash-border);
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.kpi-meter-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--dash-hover);
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.kpi-meter-empty {
+  width: 100%;
+  height: 100%;
+  border-radius: 99px;
+}
+
+.kpi-meter-segment {
+  height: 100%;
+  border-radius: 99px;
+  transform-origin: left center;
+  animation: dashBarReveal 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .kpi-footer-meta {
@@ -2049,7 +2076,8 @@
 .progress-fill-violet,
 .mini-bar-fill,
 .lb-bar-reg,
-.lb-bar-ot {
+.lb-bar-ot,
+.kpi-meter-segment {
   transform-origin: left center;
   animation: dashBarReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
   transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2074,6 +2102,7 @@
   .mini-bar-fill,
   .lb-bar-reg,
   .lb-bar-ot,
+  .kpi-meter-segment,
   .emp-drawer-backdrop,
   .emp-drawer-panel,
   .live-dot {
