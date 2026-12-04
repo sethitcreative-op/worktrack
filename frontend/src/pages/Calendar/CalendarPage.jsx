@@ -371,15 +371,10 @@ const CalendarPage = () => {
     e.preventDefault();
 
     const computedTitle = eventType === 'WS' ? 'Work Schedule' : eventType === 'VL' ? 'Leave' : eventType;
-    const todayStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
 
     if (adminDateMode === 'single' || editingEventId) {
       // --- Single date / edit mode ---
       if (!eventDate) return;
-      if (eventDate < todayStr) {
-        addNotification({ type: 'warning', message: 'Cannot assign a schedule in outdated date.' });
-        return;
-      }
       setLoading(true);
       try {
         if (editingEventId) {
@@ -431,11 +426,6 @@ const CalendarPage = () => {
         addNotification({ type: 'warning', message: 'Please select at least one date.' });
         return;
       }
-      const pastDates = adminSelectedDates.filter(d => d < todayStr);
-      if (pastDates.length > 0) {
-        addNotification({ type: 'warning', message: 'Cannot request a schedule in outdated date.' });
-        return;
-      }
       setLoading(true);
       let createdCount = 0;
       for (const dateStr of adminSelectedDates) {
@@ -480,8 +470,6 @@ const CalendarPage = () => {
   const handleScheduleSubmit = async (e) => {
     e.preventDefault();
 
-    const todayStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-
     // Build list of dates to submit
     let datesToSubmit = [];
 
@@ -492,10 +480,6 @@ const CalendarPage = () => {
       }
       if (scheduleStartDate > scheduleEndDate) {
         addNotification({ type: 'warning', message: 'Start date cannot be after end date.' });
-        return;
-      }
-      if (scheduleStartDate < todayStr || scheduleEndDate < todayStr) {
-        addNotification({ type: 'warning', message: 'Cannot request a schedule in outdated date.' });
         return;
       }
       let currentDateObj = new Date(scheduleStartDate + 'T00:00:00');
@@ -511,11 +495,6 @@ const CalendarPage = () => {
       // 'pick' mode
       if (selectedDates.length === 0) {
         addNotification({ type: 'warning', message: 'Please select at least one date.' });
-        return;
-      }
-      const pastDates = selectedDates.filter(d => d < todayStr);
-      if (pastDates.length > 0) {
-        addNotification({ type: 'warning', message: 'Cannot request a schedule in outdated date.' });
         return;
       }
       datesToSubmit = [...selectedDates];
@@ -639,13 +618,6 @@ const CalendarPage = () => {
   const handleRescheduleSubmit = async (e) => {
     e.preventDefault();
     if (!newRescheduleDate) return;
-
-    // Prevent past dates
-    const todayStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-    if (newRescheduleDate < todayStr) {
-      addNotification({ type: 'warning', message: 'Cannot reschedule to a past date.' });
-      return;
-    }
 
     setLoading(true);
     try {
@@ -1673,13 +1645,12 @@ const CalendarPage = () => {
         }
 
         const toggleAdminDate = (dateStr) => {
-          if (!dateStr || dateStr < todayStr) return;
+          if (!dateStr) return;
           setAdminSelectedDates(prev =>
             prev.includes(dateStr) ? prev.filter(d => d !== dateStr) : [...prev, dateStr]
           );
         };
 
-        const isPastDate = eventDate && eventDate < todayStr;
         const isEditMode = !!editingEventId;
         const isPickMode = !isEditMode && adminDateMode === 'pick';
 
@@ -1717,16 +1688,15 @@ const CalendarPage = () => {
                           <div key={d} className="mini-cal-dow" style={{ fontSize: '0.65rem', padding: '2px 0' }}>{d}</div>
                         ))}
                         {adminMiniCells.map((cell, idx) => {
-                          const isPast = cell.dateStr && cell.dateStr < todayStr;
                           const isSelected = cell.dateStr && adminSelectedDates.includes(cell.dateStr);
                           const isToday = cell.dateStr === todayStr;
                           return (
                             <button
                               key={idx}
                               type="button"
-                              className={`mini-cal-day compact-day ${!cell.inMonth ? 'other-month' : ''} ${isPast ? 'past-day' : ''} ${isSelected ? 'selected-day' : ''} ${isToday ? 'today-day' : ''}`}
+                              className={`mini-cal-day compact-day ${!cell.inMonth ? 'other-month' : ''} ${isSelected ? 'selected-day' : ''} ${isToday ? 'today-day' : ''}`}
                               onClick={() => toggleAdminDate(cell.dateStr)}
-                              disabled={!cell.inMonth || isPast}
+                              disabled={!cell.inMonth}
                               title={cell.dateStr || ''}
                             >
                               {cell.d}
@@ -1793,7 +1763,7 @@ const CalendarPage = () => {
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                         <div>
                           <label style={labelStyle}>Date</label>
-                          <input type="date" value={eventDate} onChange={e => setEventDate(e.target.value)} min={todayStr} max="9999-12-31" required style={inputStyle} />
+                          <input type="date" value={eventDate} onChange={e => setEventDate(e.target.value)} max="9999-12-31" required style={inputStyle} />
                         </div>
                         <div>
                           <label style={labelStyle}>Schedule Option</label>
@@ -1823,13 +1793,6 @@ const CalendarPage = () => {
                       <label style={labelStyle}>Description (Optional)</label>
                       <textarea placeholder="Add a note..." value={description} onChange={e => setDescription(e.target.value)} rows="3" style={{ ...inputStyle, resize: 'none', lineHeight: '1.4' }} />
                     </div>
-
-                    {/* Warnings */}
-                    {isPastDate && !isPickMode && (
-                      <div style={{ color: '#ef4444', fontSize: '0.82rem', textAlign: 'center', background: 'rgba(239,68,68,0.08)', padding: '7px', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.2)' }}>
-                        ⚠️ Cannot schedule events in the past.
-                      </div>
-                    )}
 
                   </div>
                 </div>
@@ -1869,7 +1832,7 @@ const CalendarPage = () => {
                     type="submit"
                     className="schedule-submit-btn"
                     style={{ padding: '7px 20px', margin: 0 }}
-                    disabled={loading || (!isPickMode && isPastDate) || (isPickMode && adminSelectedDates.length === 0) || events.find(e => String(e.id) === String(editingEventId))?.status === 'cancelled'}
+                    disabled={loading || (isPickMode && adminSelectedDates.length === 0) || events.find(e => String(e.id) === String(editingEventId))?.status === 'cancelled'}
                   >
                     {loading ? 'Saving…'
                       : isAdmin
@@ -2041,15 +2004,11 @@ const CalendarPage = () => {
         }
 
         const toggleDate = (dateStr) => {
-          if (!dateStr || dateStr < todayStr) return;
+          if (!dateStr) return;
           setSelectedDates(prev =>
             prev.includes(dateStr) ? prev.filter(d => d !== dateStr) : [...prev, dateStr]
           );
         };
-
-        const hasPastSelection = scheduleDateMode === 'range'
-          ? (scheduleStartDate && scheduleStartDate < todayStr) || (scheduleEndDate && scheduleEndDate < todayStr)
-          : false;
 
         return (
           <div className="modal-overlay">
@@ -2080,16 +2039,15 @@ const CalendarPage = () => {
                           <div key={d} className="mini-cal-dow" style={{ fontSize: '0.65rem', padding: '2px 0' }}>{d}</div>
                         ))}
                         {miniCells.map((cell, idx) => {
-                          const isPast = cell.dateStr && cell.dateStr < todayStr;
                           const isSelected = cell.dateStr && selectedDates.includes(cell.dateStr);
                           const isToday = cell.dateStr === todayStr;
                           return (
                             <button
                               key={idx}
                               type="button"
-                              className={`mini-cal-day compact-day ${!cell.inMonth ? 'other-month' : ''} ${isPast ? 'past-day' : ''} ${isSelected ? 'selected-day' : ''} ${isToday ? 'today-day' : ''}`}
+                              className={`mini-cal-day compact-day ${!cell.inMonth ? 'other-month' : ''} ${isSelected ? 'selected-day' : ''} ${isToday ? 'today-day' : ''}`}
                               onClick={() => toggleDate(cell.dateStr)}
-                              disabled={!cell.inMonth || isPast}
+                              disabled={!cell.inMonth}
                               title={cell.dateStr || ''}
                             >
                               {cell.d}
@@ -2158,7 +2116,6 @@ const CalendarPage = () => {
                             type="date"
                             value={scheduleStartDate}
                             onChange={(e) => setScheduleStartDate(e.target.value)}
-                            min={todayStr}
                             max="9999-12-31"
                             required
                             style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'rgba(255,255,255,0.05)', color: 'var(--text-main)', fontSize: '0.875rem', width: '100%', boxSizing: 'border-box' }}
@@ -2170,7 +2127,7 @@ const CalendarPage = () => {
                             type="date"
                             value={scheduleEndDate}
                             onChange={(e) => setScheduleEndDate(e.target.value)}
-                            min={scheduleStartDate || todayStr}
+                            min={scheduleStartDate || undefined}
                             max="9999-12-31"
                             required
                             style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'rgba(255,255,255,0.05)', color: 'var(--text-main)', fontSize: '0.875rem', width: '100%', boxSizing: 'border-box' }}
@@ -2205,13 +2162,6 @@ const CalendarPage = () => {
                       />
                     </div>
 
-                    {/* Warnings */}
-                    {hasPastSelection && (
-                      <div style={{ color: '#ef4444', fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.2)', marginTop: '8px' }}>
-                        ⚠️ Past dates cannot be requested.
-                      </div>
-                    )}
-
                   </div>
                 </div>
 
@@ -2222,7 +2172,7 @@ const CalendarPage = () => {
                     type="submit"
                     className="schedule-submit-btn"
                     style={{ margin: 0, padding: '8px 24px', fontSize: '0.9rem', minWidth: '120px' }}
-                    disabled={loading || hasPastSelection || (scheduleDateMode === 'pick' && selectedDates.length === 0)}
+                    disabled={loading || (scheduleDateMode === 'pick' && selectedDates.length === 0)}
                   >
                     {loading ? 'Submitting…' : `Submit${scheduleDateMode === 'pick' && selectedDates.length > 0 ? ` (${selectedDates.length})` : ''}`}
                   </button>
@@ -2269,7 +2219,7 @@ const CalendarPage = () => {
                   {loading ? 'Removing…' : 'Remove from Calendar'}
                 </button>
               </div>
-            ) : ownScheduleData.event_date.split(' ')[0] >= new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0] && (
+            ) : (
               <div style={{ marginTop: '20px', display: 'flex', gap: '12px' }}>
                 <button
                   className="schedule-submit-btn"
@@ -2351,7 +2301,6 @@ const CalendarPage = () => {
                         type="date"
                         value={newRescheduleDate}
                         onChange={e => setNewRescheduleDate(e.target.value)}
-                        min={new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0]}
                         max="9999-12-31"
                         required
                         style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--glass-border)', background: 'rgba(255,255,255,0.05)', color: 'var(--text-main)', fontSize: '0.875rem', width: '100%', boxSizing: 'border-box' }}
@@ -2375,17 +2324,9 @@ const CalendarPage = () => {
                 </div>
               </div>
 
-              <div style={{ padding: '0 16px 16px' }}>
-                {rescheduleMode === 'reschedule' && newRescheduleDate && newRescheduleDate < new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0] && (
-                  <div style={{ color: '#ef4444', fontSize: '0.75rem', textAlign: 'center', background: 'rgba(239, 68, 68, 0.1)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.2)', marginBottom: '16px' }}>
-                    ⚠️ Cannot reschedule to a past date.
-                  </div>
-                )}
-              </div>
-
               <div className="clean-modal-footer" style={{ padding: '14px 20px', borderTop: '1px solid var(--glass-border)', display: 'flex', gap: '10px', justifyContent: 'flex-end', background: 'rgba(0,0,0,0.02)' }}>
                 <button type="button" className="btn btn-ghost" style={{ padding: '8px 16px', fontSize: '0.9rem' }} onClick={() => setShowRescheduleModal(false)}>Close</button>
-                <button type="submit" className="schedule-submit-btn" style={{ margin: 0, padding: '8px 24px', fontSize: '0.9rem', minWidth: '120px' }} disabled={loading || (rescheduleMode === 'reschedule' && newRescheduleDate && newRescheduleDate < new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0])}>
+                <button type="submit" className="schedule-submit-btn" style={{ margin: 0, padding: '8px 24px', fontSize: '0.9rem', minWidth: '120px' }} disabled={loading}>
                   {rescheduleMode === 'cancel' ? 'Submit Cancellation' : 'Submit Reschedule'}
                 </button>
               </div>

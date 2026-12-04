@@ -25,15 +25,6 @@ const ScheduleTrackerPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [allEmployees, setAllEmployees] = useState([]);
 
-  // Utility to get today's date in YYYY-MM-DD format
-  const getTodayDate = () => {
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
-  };
-
   const [formData, setFormData] = useState({
     user_id: '',
     event_date: '',
@@ -188,10 +179,6 @@ const ScheduleTrackerPage = () => {
   const handleDateChange = (e) => {
     const selectedDate = e.target.value;
     if (selectedDate) {
-      if (selectedDate < getTodayDate()) {
-        alert("You cannot select a past date.");
-        return;
-      }
       const dateObj = new Date(selectedDate + 'T00:00:00');
       const day = dateObj.getDay();
       if (day === 0 || day === 6) {
@@ -634,7 +621,6 @@ const ScheduleTrackerPage = () => {
                     type="date"
                     className="input-field"
                     required
-                    min={getTodayDate()}
                     value={formData.event_date}
                     onChange={handleDateChange}
                   />
