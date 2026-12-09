@@ -623,7 +623,7 @@ elseif ($method === 'DELETE') {
                         $last = new DateTime($req['end_date']);
                         while ($current <= $last) {
                             $dateStr = $current->format('Y-m-d');
-                            $conn->prepare("UPDATE attendance SET status = 'Absent' WHERE user_id = :uid AND date = :dt AND status = 'Leave' AND am_in IS NULL")->execute([':uid' => $req['user_id'], ':dt' => $dateStr]);
+                            $conn->prepare("UPDATE attendance SET status = 'Absent', total_hours = 0, earnings = 0 WHERE user_id = :uid AND date = :dt AND status = 'Leave' AND am_in IS NULL")->execute([':uid' => $req['user_id'], ':dt' => $dateStr]);
                             $current->modify('+1 day');
                         }
                     }

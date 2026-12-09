@@ -19,13 +19,28 @@ $currentYear = date('Y');
 function syncAttendanceForLeave($conn, $user_id, $start_date, $end_date, $approve) {
     $current = new DateTime($start_date);
     $last    = new DateTime($end_date);
-    
-    // Fetch user's hourly rate once
-    $stmt = $conn->prepare("SELECT hourly_rate FROM users WHERE id = :uid");
-    $stmt->execute([':uid' => $user_id]);
-    $user = $stmt->fetch(PDO::FETCH_ASSOC);
-    $rate = $user ? (float)$user['hourly_rate'] : 0;
-    $earnings = 8 * $rate;
+
+    // Fetch user's rate info once (leave days are credited as 10 hours,
+    // matching the Leave handling in dtr.php)
+    $stmt = null;
+    $user = null;
+    try {
+        $stmt = $conn->prepare("SELECT hourly_rate, weekly_rate, employee_type FROM users WHERE id = :uid");
+        $stmt->execute([':uid' => $user_id]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        try {
+            $stmt = $conn->prepare("SELECT hourly_rate FROM users WHERE id = :uid");
+            $stmt->execute([':uid' => $user_id]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        } catch (Throwable $e2) {
+            $user = null;
+        }
+    }
+    $isFixed = ($user['employee_type'] ?? 'Timed') === 'Fixed';
+    $earnings = $isFixed
+        ? (float)($user['weekly_rate'] ?? 0)
+        : round(10 * (float)($user['hourly_rate'] ?? 0), 2);
 
     while ($current <= $last) {
         $dateStr = $current->format('Y-m-d');
@@ -34,14 +49,14 @@ function syncAttendanceForLeave($conn, $user_id, $start_date, $end_date, $approv
             // Upsert a Leave row (only if there is no real clock-in for that day)
             $conn->prepare("
                 INSERT INTO attendance (user_id, date, status, total_hours, earnings)
-                VALUES (:uid, :dt, 'Leave', 8, :earnings)
+                VALUES (:uid, :dt, 'Leave', 10, :earnings)
                 ON DUPLICATE KEY UPDATE
                     status = IF(am_in IS NULL, 'Leave', status),
-                    total_hours = IF(am_in IS NULL, 8, total_hours),
+                    total_hours = IF(am_in IS NULL, 10, total_hours),
                     earnings = IF(am_in IS NULL, VALUES(earnings), earnings)
             ")->execute([
-                ':uid' => $user_id, 
-                ':dt' => $dateStr, 
+                ':uid' => $user_id,
+                ':dt' => $dateStr,
                 ':earnings' => $earnings
             ]);
         } else {
@@ -60,6 +75,40 @@ function syncAttendanceForLeave($conn, $user_id, $start_date, $end_date, $approv
     }
 }
 
+/**
+ * One-time self-heal: older approved leaves were synced with 8 hours.
+ * Bring all Leave attendance rows that have no real clock-in up to 10 hours.
+ */
+function normalizeLeaveAttendanceHours($conn) {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $conn->exec("
+            UPDATE attendance a
+            JOIN users u ON a.user_id = u.id
+            SET a.total_hours = 10,
+                a.earnings = CASE WHEN u.employee_type = 'Fixed'
+                                  THEN COALESCE(u.weekly_rate, 0)
+                                  ELSE ROUND(10 * COALESCE(u.hourly_rate, 0), 2) END
+            WHERE a.status = 'Leave'
+              AND (a.am_in IS NULL OR a.am_in < '2000-01-01')
+        ");
+    } catch (Throwable $e) {
+        try {
+            $conn->exec("
+                UPDATE attendance a
+                JOIN users u ON a.user_id = u.id
+                SET a.total_hours = 10,
+                    a.earnings = ROUND(10 * COALESCE(u.hourly_rate, 0), 2)
+                WHERE a.status = 'Leave'
+                  AND (a.am_in IS NULL OR a.am_in < '2000-01-01')
+            ");
+        } catch (Throwable $e2) {}
+    }
+}
+
+normalizeLeaveAttendanceHours($conn);
 
 if ($method === 'GET') {
     $action = isset($_GET['action']) ? $_GET['action'] : '';

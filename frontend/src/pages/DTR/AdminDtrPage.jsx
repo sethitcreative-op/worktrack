@@ -2231,7 +2231,7 @@ const AdminDtrPage = () => {
           const pmInVal = isSpecialStatus ? '---' : (row && row.pm_in ? formatTime(row.pm_in, row.date) : '---');
           const pmOutVal = isSpecialStatus ? '---' : (row && row.pm_out ? formatTime(row.pm_out, row.date) : '---');
           const totalHrsVal = (displayStatus === 'LEAVE' || displayStatus === 'APPROVED LEAVE')
-            ? '8h'
+            ? (hrs > 0 ? formatHoursDuration(hrs) : formatHoursDuration(10))
             : (isSpecialStatus ? '---' : (hrs > 0 ? formatHoursDuration(hrs) : '---'));
 
           tableRows.push([
@@ -2504,7 +2504,7 @@ const AdminDtrPage = () => {
         else if (key === 'pm_in') rowData.push(isSpecialStatus ? '---' : (record.pm_in ? formatTime(record.pm_in, record.date) : '--:--'));
         else if (key === 'pm_out') rowData.push(isSpecialStatus ? '---' : (record.pm_out ? formatTime(record.pm_out, record.date) : '--:--'));
 
-        else if (key === 'total_hours') rowData.push(isLeave ? '8h' : (isSpecialStatus ? '---' : (record.total_hours ? formatHoursDuration(recordHrs) : '0h')));
+        else if (key === 'total_hours') rowData.push(isLeave ? (recordHrs > 0 ? formatHoursDuration(recordHrs) : formatHoursDuration(10)) : (isSpecialStatus ? '---' : (record.total_hours ? formatHoursDuration(recordHrs) : '0h')));
         else if (key === 'hourly_rate') rowData.push(isSpecialStatus ? '' : `${recordRate.toFixed(2)}`);
         else if (key === 'earnings') rowData.push(isSpecialStatus ? '' : (recordEarnings > 0 ? `${recordEarnings.toFixed(2)}` : '-- -- --'));
       });
@@ -3160,7 +3160,7 @@ const AdminDtrPage = () => {
                                         <td style={{ fontWeight: 600, color: 'var(--primary)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                                           {isFixedEmp
                                             ? (rate ? `$${rate.toFixed(2)}` : '---')
-                                            : ((displayStatus === 'LEAVE' || displayStatus === 'APPROVED LEAVE') ? '8h' : (isSpecialStatus ? '---' : (hrs ? formatHoursDuration(hrs) : '---')))}
+                                            : ((displayStatus === 'LEAVE' || displayStatus === 'APPROVED LEAVE') ? (hrs > 0 ? formatHoursDuration(hrs) : formatHoursDuration(10)) : (isSpecialStatus ? '---' : (hrs ? formatHoursDuration(hrs) : '---')))}
                                         </td>
                                         {!isFixedEmp && <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{rate ? `$${rate.toFixed(2)}` : '---'}</td>}
                                         {isFixedEmp && (
