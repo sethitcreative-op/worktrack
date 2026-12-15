@@ -1,0 +1,496 @@
+/* ============================================================================
+   WorkTrack Leave Management — Credits Report & Theme Support (Light & Dark)
+   ============================================================================ */
+
+.leave-mgmt-page {
+  --lm-surface: rgba(255, 255, 255, 0.92);
+  --lm-elevated: #ffffff;
+  --lm-subtle: rgba(248, 250, 252, 0.92);
+  --lm-border: rgba(15, 23, 42, 0.08);
+  --lm-border-strong: rgba(15, 23, 42, 0.14);
+  --lm-hover: rgba(15, 23, 42, 0.035);
+  --lm-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.1), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --lm-track: rgba(148, 163, 184, 0.22);
+
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 32px;
+}
+
+[data-theme="dark"] .leave-mgmt-page {
+  --lm-surface: rgba(15, 23, 42, 0.72);
+  --lm-elevated: rgba(30, 41, 59, 0.85);
+  --lm-subtle: rgba(15, 23, 42, 0.55);
+  --lm-border: rgba(255, 255, 255, 0.08);
+  --lm-border-strong: rgba(255, 255, 255, 0.15);
+  --lm-hover: rgba(255, 255, 255, 0.045);
+  --lm-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --lm-track: rgba(148, 163, 184, 0.18);
+}
+
+.leave-view-switcher {
+  display: flex;
+  border: 1px solid var(--lm-border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--lm-surface);
+  flex-wrap: wrap;
+}
+
+.leave-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.leave-view-tab:hover {
+  background: var(--lm-hover);
+}
+
+.leave-view-tab.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+/* ── KPI Strip ─────────────────────────────────────────────────────────────── */
+
+.leave-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.leave-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--lm-surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--lm-border);
+  box-shadow: var(--lm-shadow);
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.leave-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--lm-border-strong);
+}
+
+.leave-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.leave-kpi-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.leave-kpi-icon.tone-blue { background: rgba(59, 130, 246, 0.14); color: #3b82f6; }
+.leave-kpi-icon.tone-indigo { background: rgba(99, 102, 241, 0.14); color: #6366f1; }
+.leave-kpi-icon.tone-amber { background: rgba(245, 158, 11, 0.14); color: #f59e0b; }
+.leave-kpi-icon.tone-emerald { background: rgba(16, 185, 129, 0.14); color: #10b981; }
+
+.leave-kpi-value {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--text-main);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.leave-kpi-meta {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* ── Report Toolbar ────────────────────────────────────────────────────────── */
+
+.leave-report-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--lm-surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--lm-border);
+  box-shadow: var(--lm-shadow);
+}
+
+.leave-report-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.leave-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 220px;
+  flex: 1;
+  max-width: 300px;
+}
+
+.leave-search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.leave-search-input {
+  width: 100%;
+  padding: 8px 30px 8px 34px;
+  border-radius: 8px;
+  border: 1px solid var(--lm-border-strong);
+  background: var(--input-bg);
+  color: var(--text-main);
+  font-size: 0.85rem;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.leave-search-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+}
+
+.leave-search-clear {
+  position: absolute;
+  right: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+}
+
+.leave-filter-select {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--lm-border-strong);
+  background: var(--input-bg);
+  color: var(--text-main);
+  font-size: 0.85rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.leave-report-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* ── Report Table Cells ────────────────────────────────────────────────────── */
+
+.leave-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.leave-sort-btn:hover {
+  color: var(--primary);
+}
+
+.leave-emp-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.leave-emp-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--lm-border-strong);
+}
+
+.leave-emp-avatar-fallback {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: #ffffff;
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  flex-shrink: 0;
+}
+
+.leave-emp-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.leave-emp-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.leave-emp-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.leave-mini-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.leave-mini-badge.type-fixed {
+  background: rgba(139, 92, 246, 0.14);
+  color: #8b5cf6;
+}
+
+.leave-mini-badge.type-timed {
+  background: rgba(59, 130, 246, 0.14);
+  color: #3b82f6;
+}
+
+.leave-mini-badge.inactive {
+  background: rgba(100, 116, 139, 0.18);
+  color: #64748b;
+}
+
+.leave-remaining-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 120px;
+}
+
+.leave-remaining-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.leave-remaining-value {
+  font-weight: 800;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.leave-remaining-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.leave-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--lm-track);
+  overflow: hidden;
+}
+
+.leave-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.leave-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.leave-status-pill.available {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+
+.leave-status-pill.low {
+  background: rgba(245, 158, 11, 0.15);
+  color: #d97706;
+}
+
+[data-theme="dark"] .leave-status-pill.low {
+  color: #fbbf24;
+}
+
+.leave-status-pill.exhausted {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.leave-status-pill.none {
+  background: rgba(100, 116, 139, 0.15);
+  color: #64748b;
+}
+
+.leave-used-breakdown {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.leave-totals-row td {
+  font-weight: 700;
+  background: var(--lm-subtle) !important;
+  border-top: 2px solid var(--lm-border-strong);
+  border-bottom: none;
+}
+
+[data-theme="dark"] .table-container tr.leave-totals-row td {
+  background: rgba(30, 41, 59, 0.9) !important;
+  border-top: 2px solid rgba(255, 255, 255, 0.16) !important;
+}
+
+.leave-clickable-row {
+  cursor: pointer;
+}
+
+.leave-clickable-row:hover td {
+  background: rgba(59, 130, 246, 0.06) !important;
+}
+
+/* ── Breakdown Modal ───────────────────────────────────────────────────────── */
+
+.leave-detail-modal {
+  background: var(--lm-elevated);
+  color: var(--text-main);
+  border: 1px solid var(--lm-border-strong);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.35);
+}
+
+.leave-detail-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.leave-detail-stat {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--lm-border);
+  background: var(--lm-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.leave-detail-stat span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.leave-detail-stat strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.leave-type-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.leave-type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: rgba(59, 130, 246, 0.12);
+  color: #3b82f6;
+  border: 1px solid rgba(59, 130, 246, 0.22);
+}
+
+@media (max-width: 1024px) {
+  .leave-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .leave-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .leave-detail-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .leave-search-wrap {
+    max-width: 100%;
+    min-width: 100%;
+  }
+
+  .leave-totals-row {
+    display: none !important;
+  }
+}
