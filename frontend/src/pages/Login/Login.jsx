@@ -1,17 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Lock, Mail, Eye, EyeOff, PhoneCall } from 'lucide-react';
 import { useNotification } from '../../context/NotificationContext';
 import './Login.css';
 import API_BASE from '../../config/api';
-
-const backgroundImages = [
-  '/img/carousel-1.jpg',
-  '/img/carousel-2.jpg',
-  '/img/carousel-3.jpg',
-  '/img/carousel-4.jpg'
-];
 
 const Login = () => {
   const getRememberedPassword = () => {
@@ -28,18 +21,10 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(localStorage.getItem('rememberMe') === 'true');
   const [error, setError] = useState('');
-  const [bgIndex, setBgIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [showForgotMsg, setShowForgotMsg] = useState(false);
   const navigate = useNavigate();
   const { addNotification } = useNotification();
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setBgIndex((prevIndex) => (prevIndex + 1) % backgroundImages.length);
-    }, 5000);
-    return () => clearInterval(interval);
-  }, []);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -112,23 +97,18 @@ const Login = () => {
         </div>
       )}
       <div className="login-left-pane">
-        {backgroundImages.map((img, index) => (
-          <div
-            key={index}
-            className={`slideshow-bg ${bgIndex === index ? 'active' : ''}`}
-            style={{ backgroundImage: `url('${img}')` }}
-          />
-        ))}
-        <div className="slideshow-overlay" />
+        <div className="left-pane-pattern" aria-hidden="true" />
 
-
-
-        <div className="brand-content">
-          <div className="brand-icon-wrapper">
-            <img src="/img/logo.jpg" alt="WorkTrack Logo" className="logo-image-huge" />
+        <div className="brand-showcase">
+          <div className="brand-header">
+            <div className="brand-icon-wrapper">
+              <img src="/img/logo.jpg" alt="WorkTrack Logo" className="logo-image-huge" />
+            </div>
+            <div>
+              <h1 className="brand-title">Work<span className="brand-title-accent">Track</span></h1>
+              <p className="brand-subtitle">Elevate your workforce with our state-of-the-art management system.</p>
+            </div>
           </div>
-          <h1 className="brand-title">Work<span className="brand-title-accent">Track</span></h1>
-          <p className="brand-subtitle">Elevate your workforce with our state-of-the-art management system.</p>
         </div>
       </div>
 

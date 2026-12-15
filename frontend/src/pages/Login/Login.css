@@ -2,11 +2,11 @@
   display: flex;
   min-height: 100vh;
   width: 100%;
-  background: #0f172a;
+  background: #f8fafc;
   overflow: hidden;
 }
 
-/* LEFT PANE - Branding & Visuals */
+/* LEFT PANE - Soft, Low-Contrast Brand Canvas */
 .login-left-pane {
   flex: 1.15;
   position: relative;
@@ -15,124 +15,104 @@
   justify-content: center;
   padding: 48px;
   overflow: hidden;
-  color: white;
+  color: #0f172a;
+  background: linear-gradient(145deg, #f1f5f9 0%, #e8f0fe 55%, #dbeafe 100%);
+  border-right: 1px solid #e2e8f0;
 }
 
-.slideshow-bg {
+.left-pane-pattern {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-position: center;
-  background-size: cover;
-  opacity: 0;
-  transition: opacity 1.5s ease-in-out;
+  inset: 0;
+  background-image: radial-gradient(rgba(59, 130, 246, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.7) 15%, transparent 80%);
+  -webkit-mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.7) 15%, transparent 80%);
   z-index: 1;
-}
-
-.slideshow-bg.active {
-  opacity: 1;
-}
-
-/* Deepened dark overlay (10-15% deeper) for enhanced text contrast */
-.slideshow-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(135deg, rgba(10, 15, 29, 0.93) 0%, rgba(15, 23, 42, 0.96) 50%, rgba(26, 37, 56, 0.98) 100%);
-  z-index: 2;
+  pointer-events: none;
 }
 
 .login-left-pane::before {
   content: '';
   position: absolute;
-  width: 800px;
-  height: 800px;
-  background: radial-gradient(circle, rgba(59, 130, 246, 0.2) 0%, transparent 60%);
+  width: 620px;
+  height: 620px;
+  background: radial-gradient(circle, rgba(147, 197, 253, 0.28) 0%, transparent 65%);
   top: -200px;
-  left: -200px;
+  left: -160px;
   border-radius: 50%;
   animation: floatOrb 15s infinite alternate ease-in-out;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .login-left-pane::after {
   content: '';
   position: absolute;
-  width: 600px;
-  height: 600px;
-  background: radial-gradient(circle, rgba(14, 165, 233, 0.15) 0%, transparent 60%);
-  bottom: -100px;
-  right: -100px;
+  width: 520px;
+  height: 520px;
+  background: radial-gradient(circle, rgba(191, 219, 254, 0.35) 0%, transparent 65%);
+  bottom: -140px;
+  right: -120px;
   border-radius: 50%;
   animation: floatOrb 12s infinite alternate-reverse ease-in-out;
+  z-index: 1;
+  pointer-events: none;
 }
 
-/* Hero Content with Subtle Backdrop Blur Scrim - Balanced with login card */
-.brand-content {
+.brand-showcase {
   position: relative;
   z-index: 10;
   max-width: 440px;
   width: 100%;
-  padding: 38px 28px;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.15);
+  display: flex;
+  flex-direction: column;
   animation: slideRightFade 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.brand-icon-wrapper {
-  margin-bottom: 20px;
+.brand-header {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
-.logo-icon-huge {
-  width: 70px;
-  height: 70px;
-  background: var(--primary);
-  border-radius: 18px;
-  display: flex;
+.brand-icon-wrapper {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 2.2rem;
-  font-weight: 800;
-  color: white;
-  box-shadow: 0 10px 30px rgba(59, 130, 246, 0.4);
+  width: 68px;
+  height: 68px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
 }
 
 .logo-image-huge {
-  width: 70px;
-  height: 70px;
-  border-radius: 18px;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
   object-fit: cover;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
   display: block;
-  border: 2px solid rgba(255, 255, 255, 0.15);
 }
 
 .brand-title {
-  font-size: 2.85rem;
+  font-size: 2.75rem;
   font-weight: 800;
   line-height: 1.1;
-  margin-bottom: 12px;
-  color: #ffffff;
+  margin-bottom: 10px;
+  color: #0f172a;
   letter-spacing: -0.03em;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
 }
 
-/* Solid high-trust primary blue matching dashboard palette */
 .brand-title-accent {
   color: var(--primary);
 }
 
 .brand-subtitle {
-  font-size: 1rem;
-  color: #cbd5e1;
-  line-height: 1.55;
+  font-size: 1.02rem;
+  color: #475569;
+  line-height: 1.6;
   margin: 0;
   font-weight: 400;
 }
