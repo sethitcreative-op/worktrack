@@ -102,7 +102,7 @@ const ApprovalRequestsPage = () => {
     setLoading(true);
     try {
       if (req.isLeave) {
-        await axios.put(`${API_BASE}/leaves.php`, {
+        const res = await axios.put(`${API_BASE}/leaves.php`, {
           action: 'update_status',
           id: req.id,
           status: status,
@@ -112,8 +112,13 @@ const ApprovalRequestsPage = () => {
           total_days: req.total_days,
           start_date: req.start_date
         });
+        if (res.data?.status !== 'success') {
+          addNotification({ type: 'error', message: res.data?.message || 'Failed to update leave request.' });
+          setLoading(false);
+          return;
+        }
       } else {
-        await Promise.all(req.event_ids.map(id =>
+        const results = await Promise.all(req.event_ids.map(id =>
           axios.put(`${API_BASE}/calendar.php`, {
             id: id,
             status: status,
@@ -121,6 +126,13 @@ const ApprovalRequestsPage = () => {
             approved_by_name: user.full_name
           })
         ));
+        const failed = results.find(r => r.data?.status !== 'success');
+        if (failed) {
+          addNotification({ type: 'error', message: failed.data?.message || 'Failed to update request.' });
+          setLoading(false);
+          fetchRequests();
+          return;
+        }
       }
       addNotification({ type: 'success', message: `Request successfully ${status}.` });
       fetchRequests();

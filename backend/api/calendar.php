@@ -2,6 +2,7 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once '../config/logger.php';
+require_once '../config/leave_credits.php';
 
 $data = json_decode(file_get_contents("php://input"));
 $method = $_SERVER['REQUEST_METHOD'];
@@ -136,8 +137,8 @@ elseif ($method === 'POST') {
     $event_date = $data->event_date;
     $event_type = $data->event_type ?? 'Other';
     
-    $is_admin_assigning = isset($data->is_admin_assigning) ? $data->is_admin_assigning : false;
-    $status = $data->status ?? 'pending';
+    $is_admin_assigning = !empty($data->is_admin_assigning);
+    $status = 'pending';
     $approved_by_name = null;
     if ($is_admin_assigning) {
         $status = 'approved';
@@ -146,12 +147,12 @@ elseif ($method === 'POST') {
 
     $schedule_option = $data->schedule_option ?? null;
 
-    // Check if a schedule already exists for the user on this date
-    $checkEventQuery = "SELECT id FROM events WHERE user_id = :user_id AND event_date = :event_date AND status != 'rejected' LIMIT 1";
+    // Check if an active schedule already exists for the user on this date
+    $checkEventQuery = "SELECT id FROM events WHERE user_id = :user_id AND event_date = :event_date AND COALESCE(is_deleted, 0) = 0 AND status NOT IN ('rejected', 'cancelled') LIMIT 1";
     $checkEventStmt = $conn->prepare($checkEventQuery);
     $checkEventStmt->execute([':user_id' => $user_id, ':event_date' => $event_date]);
     
-    $checkLeaveQuery = "SELECT id FROM leave_requests WHERE user_id = :user_id AND :event_date BETWEEN start_date AND end_date AND status != 'rejected' LIMIT 1";
+    $checkLeaveQuery = "SELECT id FROM leave_requests WHERE user_id = :user_id AND :event_date BETWEEN start_date AND end_date AND COALESCE(is_deleted, 0) = 0 AND status NOT IN ('rejected', 'cancelled') LIMIT 1";
     $checkLeaveStmt = $conn->prepare($checkLeaveQuery);
     $checkLeaveStmt->execute([':user_id' => $user_id, ':event_date' => $event_date]);
     
@@ -161,32 +162,27 @@ elseif ($method === 'POST') {
     }
 
     if ($event_type === 'VL') {
-        $year = date('Y', strtotime($event_date));
-        
-        $creditStmt = $conn->prepare("SELECT leave_credits FROM users WHERE id = :user_id");
-        $creditStmt->execute([':user_id' => $user_id]);
-        $userObj = $creditStmt->fetch(PDO::FETCH_ASSOC);
+        // Always enforce the target employee's leave credits (0 credits = no leave).
+        // Employee submissions also reserve pending days so they cannot over-submit;
+        // admin direct assignments are immediately approved against remaining credits.
+        $validation = validateLeaveCredits($conn, $user_id, $event_date, $event_date, 1, [
+            'is_admin_assigning' => $is_admin_assigning,
+            'include_pending' => !$is_admin_assigning,
+        ]);
 
-        $usedStmt = $conn->prepare("SELECT SUM(total_days) as used_days FROM leave_requests WHERE user_id = :user_id AND status = 'approved' AND YEAR(start_date) = :year");
-        $usedStmt->execute([':user_id' => $user_id, ':year' => $year]);
-        $used = $usedStmt->fetch(PDO::FETCH_ASSOC)['used_days'] ?? 0;
-
-        $remaining = max(0, ($userObj['leave_credits'] ?? 0) - $used);
-
-        if (!$is_admin_assigning) {
-            if (!$userObj || empty($userObj['leave_credits'])) {
-                echo json_encode(["status" => "error", "message" => "You have no assigned leave credits. You cannot submit a leave request."]);
-                exit;
-            }
-            if (1 > $remaining) {
-                echo json_encode(["status" => "error", "message" => "Insufficient leave credits. You only have {$remaining} credits remaining."]);
-                exit;
-            }
+        if (!$validation['ok']) {
+            echo json_encode([
+                "status" => "error",
+                "message" => $validation['message'],
+                "credit_summary" => $validation['summary']
+            ]);
+            exit;
         }
 
         $reason = trim($description) === '' ? 'Leave via Calendar' : $description;
+        $admin_remarks = $is_admin_assigning ? ('Assigned by ' . $approved_by_name . ' via Calendar') : null;
 
-        $query = "INSERT INTO leave_requests (user_id, leave_type, start_date, end_date, total_days, reason, status) VALUES (:user_id, 'Leave', :start_date, :end_date, 1, :reason, :status)";
+        $query = "INSERT INTO leave_requests (user_id, leave_type, start_date, end_date, total_days, reason, status, admin_remarks) VALUES (:user_id, 'Leave', :start_date, :end_date, 1, :reason, :status, :admin_remarks)";
         $stmt = $conn->prepare($query);
         try {
             $stmt->execute([
@@ -194,11 +190,21 @@ elseif ($method === 'POST') {
                 ':start_date' => $event_date,
                 ':end_date' => $event_date,
                 ':reason' => $reason,
-                ':status' => $status
+                ':status' => $status,
+                ':admin_remarks' => $admin_remarks
             ]);
 
             if ($is_admin_assigning) {
-                logAction($conn, $user_id, 'ASSIGN_LEAVE', "Administrator assigned a Leave for {$event_date}.");
+                syncAttendanceForLeave($conn, $user_id, $event_date, $event_date, true);
+                try {
+                    $updBalance = "UPDATE leave_balances SET used_days = used_days + 1 WHERE user_id = :user_id AND leave_type = 'Leave' AND year = :year";
+                    $conn->prepare($updBalance)->execute([
+                        ':user_id' => $user_id,
+                        ':year' => date('Y', strtotime($event_date))
+                    ]);
+                } catch (Throwable $be) {}
+
+                logAction($conn, $user_id, 'ASSIGN_LEAVE', "Administrator ({$approved_by_name}) assigned a Leave for {$event_date}.");
                 $notif_message = "Admin has assigned a Leave for " . date('M d, Y', strtotime($event_date)) . ".";
                 $notif_stmt = $conn->prepare("INSERT INTO notifications (user_id, type, message) VALUES (:user_id, 'info', :message)");
                 $notif_stmt->execute([
@@ -206,10 +212,13 @@ elseif ($method === 'POST') {
                     ':message' => $notif_message
                 ]);
             } else {
-                logAction($conn, $user_id, 'SUBMIT_LEAVE', "Employee submitted a Leave for {$event_date} via Calendar.");
+                logAction($conn, $user_id, 'SUBMIT_LEAVE', "Employee submitted a Leave for {$event_date} via Calendar (pending approval).");
             }
 
-            echo json_encode(["status" => "success", "message" => "Leave request created successfully"]);
+            echo json_encode([
+                "status" => "success",
+                "message" => $is_admin_assigning ? "Leave assigned successfully" : "Leave request submitted for approval"
+            ]);
         } catch(PDOException $e) {
             echo json_encode(["status" => "error", "message" => "Could not create leave request: " . $e->getMessage()]);
         }
@@ -268,8 +277,20 @@ elseif ($method === 'PUT') {
             $description = $data->description ?? '';
             $schedule_option = $data->schedule_option ?? null;
 
+            $oldLeaveStmt = $conn->prepare("SELECT * FROM leave_requests WHERE id = :id");
+            $oldLeaveStmt->execute([':id' => $leave_id]);
+            $oldLeave = $oldLeaveStmt->fetch(PDO::FETCH_ASSOC);
+
             if ($new_event_type !== 'VL' && $new_event_type !== 'SL' && $new_event_type !== 'PDO' && $new_event_type !== 'Holiday') {
                 // Converting from Leave to WS/Other
+                if ($oldLeave && $oldLeave['status'] === 'approved') {
+                    syncAttendanceForLeave($conn, $oldLeave['user_id'], $oldLeave['start_date'], $oldLeave['end_date'], false);
+                    try {
+                        $yr = date('Y', strtotime($oldLeave['start_date']));
+                        $conn->prepare("UPDATE leave_balances SET used_days = GREATEST(0, used_days - :days) WHERE user_id = :uid AND leave_type = :lt AND year = :yr")
+                             ->execute([':days' => $oldLeave['total_days'], ':uid' => $oldLeave['user_id'], ':lt' => $oldLeave['leave_type'], ':yr' => $yr]);
+                    } catch (Throwable $be) {}
+                }
                 // 1. Delete the leave request
                 $del = $conn->prepare("DELETE FROM leave_requests WHERE id = :id");
                 $del->execute([':id' => $leave_id]);
@@ -288,8 +309,26 @@ elseif ($method === 'PUT') {
                 echo json_encode(["status" => "success", "message" => "Converted to {$new_event_type} successfully"]);
                 exit;
             }
+
+            $targetUserId = $user_id ?: ($oldLeave['user_id'] ?? 0);
+            $effectiveStatus = $status ?? ($oldLeave['status'] ?? 'pending');
+            if ($effectiveStatus === 'approved' && $targetUserId) {
+                $validation = validateLeaveCredits($conn, $targetUserId, $event_date, $event_date, 1, [
+                    'is_admin_assigning' => true,
+                    'include_pending' => false,
+                    'exclude_request_id' => $leave_id,
+                ]);
+                if (!$validation['ok']) {
+                    echo json_encode([
+                        "status" => "error",
+                        "message" => $validation['message'],
+                        "credit_summary" => $validation['summary']
+                    ]);
+                    exit;
+                }
+            }
             
-            $query = "UPDATE leave_requests SET start_date = :event_date, end_date = :event_date, total_days = 1";
+            $query = "UPDATE leave_requests SET user_id = :user_id, start_date = :event_date, end_date = :event_date, total_days = 1";
             if ($status) {
                 $query .= ", status = :status";
             }
@@ -297,17 +336,52 @@ elseif ($method === 'PUT') {
             
             $stmt = $conn->prepare($query);
             try {
-                $params = [':event_date' => $event_date, ':id' => $leave_id];
+                $params = [':user_id' => $targetUserId, ':event_date' => $event_date, ':id' => $leave_id];
                 if ($status) {
                     $params[':status'] = $status;
                 }
                 $stmt->execute($params);
+
+                if ($oldLeave && $oldLeave['status'] === 'approved') {
+                    syncAttendanceForLeave($conn, $oldLeave['user_id'], $oldLeave['start_date'], $oldLeave['end_date'], false);
+                }
+                if ($effectiveStatus === 'approved' && $targetUserId) {
+                    syncAttendanceForLeave($conn, $targetUserId, $event_date, $event_date, true);
+                }
+
                 echo json_encode(["status" => "success", "message" => "Leave request updated successfully via calendar"]);
             } catch(PDOException $e) {
                 echo json_encode(["status" => "error", "message" => "Could not update leave: " . $e->getMessage()]);
             }
         } else {
             $status = $data->status;
+            $getLeave = $conn->prepare("SELECT user_id, leave_type, start_date, end_date, total_days, status FROM leave_requests WHERE id = :id");
+            $getLeave->execute([':id' => $leave_id]);
+            $leaveData = $getLeave->fetch(PDO::FETCH_ASSOC);
+
+            if ($status === 'approved' && $leaveData && $leaveData['status'] !== 'approved') {
+                $validation = validateLeaveCredits(
+                    $conn,
+                    $leaveData['user_id'],
+                    $leaveData['start_date'],
+                    $leaveData['end_date'],
+                    $leaveData['total_days'],
+                    [
+                        'is_admin_assigning' => true,
+                        'include_pending' => false,
+                        'exclude_request_id' => $leave_id,
+                    ]
+                );
+                if (!$validation['ok']) {
+                    echo json_encode([
+                        "status" => "error",
+                        "message" => $validation['message'],
+                        "credit_summary" => $validation['summary']
+                    ]);
+                    exit;
+                }
+            }
+
             $query = "UPDATE leave_requests SET status = :status";
             $admin_remarks = '';
             if ($status === 'approved' && isset($data->approved_by_name)) {
@@ -324,20 +398,31 @@ elseif ($method === 'PUT') {
                 }
                 $stmt->execute($params);
                 
-                if ($status === 'approved') {
-                    $getLeave = $conn->prepare("SELECT user_id, leave_type, start_date, total_days FROM leave_requests WHERE id = :id");
-                    $getLeave->execute([':id' => $leave_id]);
-                    $leaveData = $getLeave->fetch(PDO::FETCH_ASSOC);
-                    
-                    if ($leaveData) {
-                        $updBalance = "UPDATE leave_balances SET used_days = used_days + :days WHERE user_id = :user_id AND leave_type = :leave_type AND year = :year";
-                        $bStmt = $conn->prepare($updBalance);
-                        $bStmt->execute([
-                            ':days' => $leaveData['total_days'],
-                            ':user_id' => $leaveData['user_id'],
-                            ':leave_type' => $leaveData['leave_type'],
-                            ':year' => date('Y', strtotime($leaveData['start_date']))
-                        ]);
+                if ($leaveData) {
+                    if ($leaveData['status'] !== 'approved' && $status === 'approved') {
+                        try {
+                            $updBalance = "UPDATE leave_balances SET used_days = used_days + :days WHERE user_id = :user_id AND leave_type = :leave_type AND year = :year";
+                            $bStmt = $conn->prepare($updBalance);
+                            $bStmt->execute([
+                                ':days' => $leaveData['total_days'],
+                                ':user_id' => $leaveData['user_id'],
+                                ':leave_type' => $leaveData['leave_type'],
+                                ':year' => date('Y', strtotime($leaveData['start_date']))
+                            ]);
+                        } catch (Throwable $be) {}
+                        syncAttendanceForLeave($conn, $leaveData['user_id'], $leaveData['start_date'], $leaveData['end_date'], true);
+                    } elseif ($leaveData['status'] === 'approved' && $status !== 'approved') {
+                        try {
+                            $updBalance = "UPDATE leave_balances SET used_days = GREATEST(0, used_days - :days) WHERE user_id = :user_id AND leave_type = :leave_type AND year = :year";
+                            $bStmt = $conn->prepare($updBalance);
+                            $bStmt->execute([
+                                ':days' => $leaveData['total_days'],
+                                ':user_id' => $leaveData['user_id'],
+                                ':leave_type' => $leaveData['leave_type'],
+                                ':year' => date('Y', strtotime($leaveData['start_date']))
+                            ]);
+                        } catch (Throwable $be) {}
+                        syncAttendanceForLeave($conn, $leaveData['user_id'], $leaveData['start_date'], $leaveData['end_date'], false);
                     }
                 }
                 
@@ -365,7 +450,21 @@ elseif ($method === 'PUT') {
         }
 
         if ($event_type === 'VL') {
-            // Converting from WS to VL
+            // Converting from WS to VL: validate leave credits BEFORE deleting the original event
+            $targetStatus = $is_admin ? ($status ?? 'approved') : 'pending';
+            $validation = validateLeaveCredits($conn, $user_id, $event_date, $event_date, 1, [
+                'is_admin_assigning' => (bool)$is_admin,
+                'include_pending' => !$is_admin,
+            ]);
+            if (!$validation['ok']) {
+                echo json_encode([
+                    "status" => "error",
+                    "message" => $validation['message'],
+                    "credit_summary" => $validation['summary']
+                ]);
+                exit;
+            }
+
             // 1. Delete the event
             $del = $conn->prepare("DELETE FROM events WHERE id = :id");
             $del->execute([':id' => $event_id]);
@@ -378,8 +477,15 @@ elseif ($method === 'PUT') {
                 ':start_date' => $event_date,
                 ':end_date' => $event_date,
                 ':reason' => $reason,
-                ':status' => $status ?? 'pending'
+                ':status' => $targetStatus
             ]);
+            if ($targetStatus === 'approved') {
+                syncAttendanceForLeave($conn, $user_id, $event_date, $event_date, true);
+                try {
+                    $conn->prepare("UPDATE leave_balances SET used_days = used_days + 1 WHERE user_id = :uid AND leave_type = 'Leave' AND year = :yr")
+                         ->execute([':uid' => $user_id, ':yr' => date('Y', strtotime($event_date))]);
+                } catch (Throwable $be) {}
+            }
             echo json_encode(["status" => "success", "message" => "Converted to Leave successfully"]);
             exit;
         }
@@ -600,32 +706,63 @@ elseif ($method === 'DELETE') {
             
             if ($req) {
                 if ($action === 'permanent_delete') {
+                    if ($req['status'] === 'approved') {
+                        try {
+                            $yr = date('Y', strtotime($req['start_date']));
+                            $conn->prepare("UPDATE leave_balances SET used_days = GREATEST(0, used_days - :days) WHERE user_id=:uid AND leave_type=:lt AND year=:yr")
+                                 ->execute([':days' => $req['total_days'], ':uid' => $req['user_id'], ':lt' => $req['leave_type'], ':yr' => $yr]);
+                        } catch (Throwable $be) {}
+                        syncAttendanceForLeave($conn, $req['user_id'], $req['start_date'], $req['end_date'], false);
+                    }
                     $stmt = $conn->prepare("DELETE FROM leave_requests WHERE id = :id");
                     $stmt->execute([':id' => $leave_id]);
                     $message = "Leave permanently deleted";
                 } elseif ($action === 'soft_delete') {
+                    if ($req['status'] === 'approved') {
+                        try {
+                            $yr = date('Y', strtotime($req['start_date']));
+                            $conn->prepare("UPDATE leave_balances SET used_days = GREATEST(0, used_days - :days) WHERE user_id=:uid AND leave_type=:lt AND year=:yr")
+                                 ->execute([':days' => $req['total_days'], ':uid' => $req['user_id'], ':lt' => $req['leave_type'], ':yr' => $yr]);
+                        } catch (Throwable $be) {}
+                        syncAttendanceForLeave($conn, $req['user_id'], $req['start_date'], $req['end_date'], false);
+                    }
                     $stmt = $conn->prepare("UPDATE leave_requests SET previous_status = status, is_deleted = 1 WHERE id = :id");
                     $stmt->execute([':id' => $leave_id]);
                     $message = "Leave moved to recycle bin";
                 } elseif ($action === 'restore') {
+                    $restoredStatus = $req['previous_status'] ?: 'pending';
+                    if ($restoredStatus === 'approved') {
+                        $validation = validateLeaveCredits($conn, $req['user_id'], $req['start_date'], $req['end_date'], $req['total_days'], [
+                            'is_admin_assigning' => true,
+                            'include_pending' => false,
+                            'exclude_request_id' => $leave_id,
+                        ]);
+                        if (!$validation['ok']) {
+                            $conn->rollBack();
+                            echo json_encode(["status" => "error", "message" => "Cannot restore approved leave: " . $validation['message']]);
+                            exit;
+                        }
+                    }
                     $stmt = $conn->prepare("UPDATE leave_requests SET status = IFNULL(previous_status, 'pending'), is_deleted = 0 WHERE id = :id");
                     $stmt->execute([':id' => $leave_id]);
+                    if ($restoredStatus === 'approved') {
+                        try {
+                            $yr = date('Y', strtotime($req['start_date']));
+                            $conn->prepare("UPDATE leave_balances SET used_days = used_days + :days WHERE user_id=:uid AND leave_type=:lt AND year=:yr")
+                                 ->execute([':days' => $req['total_days'], ':uid' => $req['user_id'], ':lt' => $req['leave_type'], ':yr' => $yr]);
+                        } catch (Throwable $be) {}
+                        syncAttendanceForLeave($conn, $req['user_id'], $req['start_date'], $req['end_date'], true);
+                    }
                     $message = "Leave restored";
                 } else {
                     // Normal Cancel
                     if ($req['status'] === 'approved') {
-                        $yr = date('Y', strtotime($req['start_date']));
-                        $conn->prepare("UPDATE leave_balances SET used_days = used_days - :days WHERE user_id=:uid AND leave_type=:lt AND year=:yr")
-                             ->execute([':days' => $req['total_days'], ':uid' => $req['user_id'], ':lt' => $req['leave_type'], ':yr' => $yr]);
-                             
-                        // Revert attendance sync
-                        $current = new DateTime($req['start_date']);
-                        $last = new DateTime($req['end_date']);
-                        while ($current <= $last) {
-                            $dateStr = $current->format('Y-m-d');
-                            $conn->prepare("UPDATE attendance SET status = 'Absent', total_hours = 0, earnings = 0 WHERE user_id = :uid AND date = :dt AND status = 'Leave' AND am_in IS NULL")->execute([':uid' => $req['user_id'], ':dt' => $dateStr]);
-                            $current->modify('+1 day');
-                        }
+                        try {
+                            $yr = date('Y', strtotime($req['start_date']));
+                            $conn->prepare("UPDATE leave_balances SET used_days = GREATEST(0, used_days - :days) WHERE user_id=:uid AND leave_type=:lt AND year=:yr")
+                                 ->execute([':days' => $req['total_days'], ':uid' => $req['user_id'], ':lt' => $req['leave_type'], ':yr' => $yr]);
+                        } catch (Throwable $be) {}
+                        syncAttendanceForLeave($conn, $req['user_id'], $req['start_date'], $req['end_date'], false);
                     }
                     $stmt = $conn->prepare("UPDATE leave_requests SET status = 'cancelled' WHERE id = :id");
                     $stmt->execute([':id' => $leave_id]);

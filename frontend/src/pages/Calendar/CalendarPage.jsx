@@ -166,6 +166,7 @@ const CalendarPage = () => {
   const [eventType, setEventType] = useState('VL');
   const [scheduleOption, setScheduleOption] = useState('');
   const [targetUserId, setTargetUserId] = useState(user?.role === 'admin' ? '' : (user?.id || ''));
+  const [selectedCreditInfo, setSelectedCreditInfo] = useState(null);
   const [adminDateMode, setAdminDateMode] = useState('single'); // 'single' | 'pick'
   const [adminSelectedDates, setAdminSelectedDates] = useState([]);
   const [adminMiniCalMonth, setAdminMiniCalMonth] = useState(new Date());
@@ -208,7 +209,10 @@ const CalendarPage = () => {
         const filtered = res.data.data.filter(emp => emp.role !== 'admin');
         setEmployees(filtered);
         if (user?.role === 'admin' && filtered.length > 0) {
-          setTargetUserId(prev => prev || filtered[0].id);
+          setTargetUserId(prev => {
+            const exists = filtered.some(emp => String(emp.id) === String(prev));
+            return exists ? prev : filtered[0].id;
+          });
         }
       }
     } catch (err) {
@@ -367,10 +371,56 @@ const CalendarPage = () => {
     }
   };
 
+  // Keep live leave credit balance synced for the selected employee & year in the modal
+  useEffect(() => {
+    if (!showAddModal || eventType !== 'VL') {
+      setSelectedCreditInfo(null);
+      return;
+    }
+    const uid = isAdmin ? (targetUserId || employees[0]?.id) : user?.id;
+    if (!uid) {
+      setSelectedCreditInfo(null);
+      return;
+    }
+    const refDate = eventDate || (adminSelectedDates[0] || '');
+    const creditYear = refDate ? parseInt(refDate.split('-')[0], 10) : currentDate.getFullYear();
+    let cancelled = false;
+    axios
+      .get(`${API_BASE}/leaves.php?action=credit_summary&user_id=${uid}&year=${creditYear}`)
+      .then((res) => {
+        if (!cancelled && res.data?.status === 'success') {
+          setSelectedCreditInfo(res.data.data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedCreditInfo(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showAddModal, eventType, targetUserId, eventDate, adminSelectedDates, isAdmin, employees, user?.id, currentDate]);
+
+  // Ensure admin's targetUserId always points to an actual employee in the dropdown
+  useEffect(() => {
+    if (showAddModal && isAdmin && !editingEventId && employees.length > 0) {
+      const exists = employees.some(emp => String(emp.id) === String(targetUserId));
+      if (!exists) {
+        setTargetUserId(employees[0].id);
+      }
+    }
+  }, [showAddModal, isAdmin, editingEventId, employees, targetUserId]);
+
   const handleAddEvent = async (e) => {
     e.preventDefault();
 
     const computedTitle = eventType === 'WS' ? 'Work Schedule' : eventType === 'VL' ? 'Leave' : eventType;
+    const defaultAdminTargetId = employees[0]?.id || '';
+    const effectiveUserId = isAdmin ? (targetUserId || defaultAdminTargetId) : user.id;
+
+    if (isAdmin && !effectiveUserId) {
+      addNotification({ type: 'error', message: 'Please select an employee.' });
+      return;
+    }
 
     if (adminDateMode === 'single' || editingEventId) {
       // --- Single date / edit mode ---
@@ -381,36 +431,38 @@ const CalendarPage = () => {
           const res = await axios.put(`${API_BASE}/calendar.php`, {
             id: editingEventId,
             action: 'edit',
-            user_id: targetUserId,
+            user_id: effectiveUserId,
             title: computedTitle,
             description,
             event_date: eventDate,
             event_type: eventType,
             schedule_option: scheduleOption,
             status: 'approved',
-            is_admin: true
+            is_admin: isAdmin
           });
           if (res.data.status !== 'success') throw new Error(res.data.message);
           addNotification({ type: 'success', message: 'Event updated successfully.' });
         } else {
           const res = await axios.post(`${API_BASE}/calendar.php`, {
-            user_id: isAdmin ? targetUserId : user.id,
+            user_id: effectiveUserId,
             title: computedTitle,
             description,
             event_date: eventDate,
             event_type: eventType,
             schedule_option: scheduleOption,
-            status: isAdmin ? 'approved' : 'pending'
+            status: isAdmin ? 'approved' : 'pending',
+            is_admin_assigning: isAdmin,
+            admin_name: user?.full_name || 'System Administrator'
           });
           if (res.data.status !== 'success') throw new Error(res.data.message);
-          addNotification({ type: 'success', message: isAdmin ? 'Event assigned successfully.' : 'Event requested successfully.' });
+          addNotification({ type: 'success', message: isAdmin ? 'Event assigned successfully.' : 'Leave request submitted for approval.' });
         }
         setTitle('');
         setDescription('');
         setEventDate('');
         setEventType('VL');
         setScheduleOption('');
-        setTargetUserId(user.id);
+        setTargetUserId(isAdmin ? defaultAdminTargetId : user.id);
         setEditingEventId(null);
         setAdminSelectedDates([]);
         setShowAddModal(false);
@@ -431,13 +483,15 @@ const CalendarPage = () => {
       for (const dateStr of adminSelectedDates) {
         try {
           const res = await axios.post(`${API_BASE}/calendar.php`, {
-            user_id: isAdmin ? targetUserId : user.id,
+            user_id: effectiveUserId,
             title: computedTitle,
             description,
             event_date: dateStr,
             event_type: eventType,
             schedule_option: scheduleOption,
-            status: isAdmin ? 'approved' : 'pending'
+            status: isAdmin ? 'approved' : 'pending',
+            is_admin_assigning: isAdmin,
+            admin_name: user?.full_name || 'System Administrator'
           });
           if (res.data.status === 'success') {
             createdCount++;
@@ -455,7 +509,7 @@ const CalendarPage = () => {
       setEventDate('');
       setEventType('VL');
       setScheduleOption('');
-      setTargetUserId(user.id);
+      setTargetUserId(isAdmin ? defaultAdminTargetId : user.id);
       setAdminSelectedDates([]);
       setShowAddModal(false);
       if (createdCount > 0) {
@@ -505,14 +559,8 @@ const CalendarPage = () => {
       return;
     }
 
-    if (scheduleType === 'VL') {
-      const allowedCredits = parseInt(user?.leave_credits || 0, 10);
-      if (allowedCredits === 0) {
-        addNotification({ type: 'warning', message: 'You have no assigned leave credits. You cannot submit a leave request.' });
-        return;
-      }
-    }
-
+    // Leave credit validation is performed live on the backend against non-deleted requests
+    // (avoiding stale localStorage leave_credits values).
     setLoading(true);
     let createdCount = 0;
 
@@ -1757,6 +1805,38 @@ const CalendarPage = () => {
                         </select>
                       </div>
                     </div>
+
+                    {/* Live leave credits status for Leave category */}
+                    {eventType === 'VL' && selectedCreditInfo && (
+                      <div
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: '8px',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          background: selectedCreditInfo.allocated <= 0 || (isAdmin ? selectedCreditInfo.remaining : selectedCreditInfo.available) <= 0 ? '#fef2f2' : '#ecfdf5',
+                          color: selectedCreditInfo.allocated <= 0 || (isAdmin ? selectedCreditInfo.remaining : selectedCreditInfo.available) <= 0 ? '#991b1b' : '#065f46',
+                          border: `1px solid ${selectedCreditInfo.allocated <= 0 || (isAdmin ? selectedCreditInfo.remaining : selectedCreditInfo.available) <= 0 ? '#fecaca' : '#a7f3d0'}`,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '6px'
+                        }}
+                      >
+                        <span>
+                          {selectedCreditInfo.full_name} ({selectedCreditInfo.year}):{' '}
+                          {selectedCreditInfo.allocated <= 0
+                            ? 'No leave credits assigned (0)'
+                            : `${isAdmin ? selectedCreditInfo.remaining : selectedCreditInfo.available} of ${selectedCreditInfo.allocated} credit${selectedCreditInfo.allocated === 1 ? '' : 's'} remaining`}
+                        </span>
+                        {selectedCreditInfo.pending > 0 && (
+                          <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>
+                            {selectedCreditInfo.pending} pending approval
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {/* Date + Schedule Option (single/edit mode) */}
                     {!isPickMode && (

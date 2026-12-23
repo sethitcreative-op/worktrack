@@ -6,6 +6,7 @@ import API_BASE from '../../config/api';
 
 const LeaveTracker = () => {
   const [requests, setRequests] = useState([]);
+  const [creditSummary, setCreditSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [year, setYear] = useState(new Date().getFullYear());
 
@@ -14,14 +15,20 @@ const LeaveTracker = () => {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [year]);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const reqRes = await axios.get(`${API_BASE}/leaves.php?action=requests&user_id=${user.id}&role=user`);
+      const [reqRes, creditRes] = await Promise.all([
+        axios.get(`${API_BASE}/leaves.php?action=requests&user_id=${user.id}&role=user&source=tracker`),
+        axios.get(`${API_BASE}/leaves.php?action=credit_summary&user_id=${user.id}&year=${year}`)
+      ]);
       if (reqRes.data.status === 'success') {
         setRequests(reqRes.data.data);
+      }
+      if (creditRes.data.status === 'success') {
+        setCreditSummary(creditRes.data.data);
       }
     } catch (err) {
       console.error(err);
@@ -119,9 +126,15 @@ const LeaveTracker = () => {
     return parseInt(sYear, 10) === year && req.status === 'approved';
   });
 
-  const totalLeaveDaysTaken = currentYearApprovedRequests.reduce((total, req) => total + parseInt(req.total_days || 0, 10), 0);
-  const totalLeavesAllowed = parseInt(user?.leave_credits || 0, 10);
-  const leavesRemaining = Math.max(0, totalLeavesAllowed - totalLeaveDaysTaken);
+  const totalLeaveDaysTaken = creditSummary
+    ? Number(creditSummary.used) || 0
+    : currentYearApprovedRequests.reduce((total, req) => total + (Number(req.total_days) || 0), 0);
+  const totalLeavesAllowed = creditSummary
+    ? Number(creditSummary.allocated) || 0
+    : parseInt(user?.leave_credits || 0, 10);
+  const leavesRemaining = creditSummary
+    ? Number(creditSummary.remaining) || 0
+    : Math.max(0, totalLeavesAllowed - totalLeaveDaysTaken);
   const hasReachedLimit = totalLeavesAllowed > 0 && totalLeaveDaysTaken >= totalLeavesAllowed;
   const hasNoCredits = totalLeavesAllowed === 0;
 

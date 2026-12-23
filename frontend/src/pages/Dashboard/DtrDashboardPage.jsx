@@ -636,14 +636,16 @@ const DtrDashboardPage = () => {
     };
   }, [donutMode, currentPeriodRecords, scopedEmployees]);
 
-  // Leave intelligence & credits pool
+  // Leave intelligence & credits pool (scoped to current year to match Leave Management)
   const leaveAnalytics = useMemo(() => {
+    const currentYearStr = (todayUS || '').slice(0, 4) || String(new Date().getFullYear());
     const byType = new Map();
     let approvedDays = 0;
     let pendingDays = 0;
 
     leaveRequests.forEach((req) => {
       if (workforceFilter !== 'all' && !scopedUserIds.has(String(req.user_id))) return;
+      if (!String(req.start_date || '').startsWith(currentYearStr)) return;
       const t = req.leave_type || 'Other';
       if (!byType.has(t)) {
         byType.set(t, { type: t, approved: 0, pending: 0, rejected: 0 });
@@ -888,7 +890,7 @@ const DtrDashboardPage = () => {
     setApprovalBusyId(key);
     try {
       if (req.isLeave) {
-        await axios.put(`${API_BASE}/leaves.php`, {
+        const res = await axios.put(`${API_BASE}/leaves.php`, {
           action: 'update_status',
           id: req.id,
           status,
@@ -898,8 +900,12 @@ const DtrDashboardPage = () => {
           total_days: req.total_days,
           start_date: req.start_date,
         });
+        if (res.data?.status !== 'success') {
+          addNotification({ type: 'error', message: res.data?.message || 'Failed to update approval status.' });
+          return;
+        }
       } else {
-        await Promise.all(
+        const results = await Promise.all(
           req.event_ids.map((id) =>
             axios.put(`${API_BASE}/calendar.php`, {
               id,
@@ -909,6 +915,12 @@ const DtrDashboardPage = () => {
             })
           )
         );
+        const failed = results.find((r) => r.data?.status !== 'success');
+        if (failed) {
+          addNotification({ type: 'error', message: failed.data?.message || 'Failed to update approval status.' });
+          await fetchDashboardData(true);
+          return;
+        }
       }
       addNotification({
         type: 'success',
@@ -929,11 +941,12 @@ const DtrDashboardPage = () => {
     const empRecords = records
       .filter((r) => String(r.user_id) === String(selectedEmployee.user_id))
       .slice(0, 10);
+    const currentYearStr = (todayUS || '').slice(0, 4) || String(new Date().getFullYear());
     const empLeaves = leaveRequests.filter(
       (l) => String(l.user_id) === String(selectedEmployee.user_id)
     );
     const usedLeaves = empLeaves
-      .filter((l) => l.status === 'approved')
+      .filter((l) => l.status === 'approved' && String(l.start_date || '').startsWith(currentYearStr))
       .reduce((acc, l) => acc + (Number(l.total_days) || 0), 0);
     return {
       records: empRecords,
@@ -941,7 +954,7 @@ const DtrDashboardPage = () => {
       usedLeaves,
       remainingLeaves: Math.max(0, (selectedEmployee.leave_credits || 0) - usedLeaves),
     };
-  }, [selectedEmployee, records, leaveRequests]);
+  }, [selectedEmployee, records, leaveRequests, todayUS]);
 
   const peakDay = useMemo(() => {
     return dailySeries.reduce(
