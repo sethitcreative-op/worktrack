@@ -19,7 +19,7 @@ const ScheduleTrackerPage = () => {
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } })();
 
   // New Schedule State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -69,8 +69,8 @@ const ScheduleTrackerPage = () => {
       filtered.sort((a, b) => {
         if (sortConfig.key === 'employee') {
           return sortConfig.direction === 'asc' 
-            ? a.user_name.localeCompare(b.user_name)
-            : b.user_name.localeCompare(a.user_name);
+            ? String(a.user_name || '').localeCompare(String(b.user_name || ''))
+            : String(b.user_name || '').localeCompare(String(a.user_name || ''));
         }
         if (sortConfig.key === 'date') {
           const dateA = new Date(a.event_date);

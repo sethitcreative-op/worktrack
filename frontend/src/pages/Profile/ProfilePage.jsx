@@ -3,23 +3,25 @@ import { useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { User, Briefcase, DollarSign, Clock, Mail, Phone, Shield, Edit2, X, Calendar, Hash, MapPin, Award, TrendingUp, Zap, Eye } from 'lucide-react';
 import { useNotification } from '../../context/NotificationContext';
+import { getCurrentUser, setCurrentUser } from '../../utils/auth';
 import './ProfilePage.css';
 import API_BASE from '../../config/api';
 
 const ProfilePage = () => {
-  const [user, setUser] = useState(JSON.parse(localStorage.getItem('user')));
+  const [user, setUser] = useState(() => getCurrentUser());
   const [showEditModal, setShowEditModal] = useState(false);
   const [activeTab, setActiveTab] = useState('account');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   
-  const [viewMode, setViewMode] = useState(JSON.parse(localStorage.getItem('user'))?.role === 'admin' ? 'team' : 'profile');
+  const [viewMode, setViewMode] = useState(() => getCurrentUser()?.role === 'admin' ? 'team' : 'profile');
   const [teamMembers, setTeamMembers] = useState([]);
   const [selectedMember, setSelectedMember] = useState(null);
   const [loadingTeam, setLoadingTeam] = useState(false);
   const [formData, setFormData] = useState({
     username: '',
     full_name: '',
+    current_password: '',
     password: '',
     sex: '',
     phone_code: '+1',
@@ -32,10 +34,10 @@ const ProfilePage = () => {
   // Government IDs State
   const [governmentIds, setGovernmentIds] = useState([]);
   const [govIdLoading, setGovIdLoading] = useState(false);
-  const [govIdForm, setGovIdForm] = useState({ id_type: '', id_number: '', file: null });
-  const [govIdUploading, setGovIdUploading] = useState(false);
 
   const location = useLocation();
+  const displayUser = selectedMember || user;
+  const isViewingOther = !!selectedMember;
 
   useEffect(() => {
     if (viewMode === 'team' && teamMembers.length === 0) {
@@ -54,35 +56,51 @@ const ProfilePage = () => {
 
   useEffect(() => {
     if (location.state?.openEditModal && user?.role === 'admin') {
-      if (user) {
-        let pCode = '+1';
-        let pNum = '';
-        if (user.phone) {
-          if (user.phone.startsWith('+63 ')) {
-            pCode = '+63';
-            pNum = user.phone.substring(4);
-          } else if (user.phone.startsWith('+1 ')) {
-            pCode = '+1';
-            pNum = user.phone.substring(3);
-          } else {
-            pNum = user.phone;
-          }
+      let pCode = '+1';
+      let pNum = '';
+      if (user.phone) {
+        if (user.phone.startsWith('+63 ')) {
+          pCode = '+63';
+          pNum = user.phone.substring(4);
+        } else if (user.phone.startsWith('+1 ')) {
+          pCode = '+1';
+          pNum = user.phone.substring(3);
+        } else {
+          pNum = user.phone;
         }
-        setFormData({
-          username: user.username,
-          full_name: user.full_name,
-          password: '',
-          sex: user.sex || '',
-          phone_code: pCode,
-          phone_number: pNum
-        });
-        setProfilePictureFile(null);
-        setPreviewImage(user.profile_picture || null);
-        setShowEditModal(true);
-        window.history.replaceState({}, '');
       }
+      setFormData({
+        username: user.username,
+        full_name: user.full_name,
+        current_password: '',
+        password: '',
+        sex: user.sex || '',
+        phone_code: pCode,
+        phone_number: pNum
+      });
+      setProfilePictureFile(null);
+      setPreviewImage(user.profile_picture || null);
+      setShowEditModal(true);
+      window.history.replaceState({}, '');
     }
   }, [location.state, user]);
+
+  // Fetch Government IDs (MUST be called before any conditional early return)
+  useEffect(() => {
+    if (displayUser && activeTab === 'government') {
+      setGovIdLoading(true);
+      axios.get(`${API_BASE}/government_ids.php?user_id=${displayUser.id}`)
+        .then(res => {
+          if (res.data.status === 'success') {
+            setGovernmentIds(res.data.data);
+          }
+        })
+        .catch(() => {
+          addNotification({ type: 'error', message: 'Failed to load government IDs.' });
+        })
+        .finally(() => setGovIdLoading(false));
+    }
+  }, [displayUser, activeTab, addNotification]);
 
   if (!user) {
     return (
@@ -110,6 +128,7 @@ const ProfilePage = () => {
     setFormData({
       username: user.username,
       full_name: user.full_name,
+      current_password: '',
       password: '',
       sex: user.sex || '',
       phone_code: pCode,
@@ -136,6 +155,7 @@ const ProfilePage = () => {
       }
       
       if (formData.password) {
+        data.append('current_password', formData.current_password || '');
         data.append('password', formData.password);
       }
       const fullPhone = formData.phone_number ? `${formData.phone_code} ${formData.phone_number}` : '';
@@ -154,7 +174,7 @@ const ProfilePage = () => {
       if (res.data.status === 'success') {
         const updatedUser = res.data.user;
         setUser(updatedUser);
-        localStorage.setItem('user', JSON.stringify(updatedUser));
+        setCurrentUser(updatedUser);
         window.dispatchEvent(new Event('userUpdated'));
         setShowEditModal(false);
         addNotification({ type: 'success', message: 'Profile updated successfully' });
@@ -162,8 +182,7 @@ const ProfilePage = () => {
         setError(res.data.message || 'Failed to update profile');
       }
     } catch (err) {
-      console.error(err);
-      setError('An error occurred while updating profile.');
+      setError(err.response?.data?.message || 'An error occurred while updating profile.');
     }
     setLoading(false);
   };
@@ -207,73 +226,6 @@ const ProfilePage = () => {
     if (!id) return 'Not provided';
     if (id.length <= 4) return '*'.repeat(id.length);
     return '*'.repeat(id.length - 4) + id.slice(-4);
-  };
-
-  const displayUser = selectedMember || user;
-  const isViewingOther = !!selectedMember;
-
-  // Fetch Government IDs
-  useEffect(() => {
-    if (displayUser && activeTab === 'government') {
-      setGovIdLoading(true);
-      axios.get(`${API_BASE}/government_ids.php?user_id=${displayUser.id}`)
-        .then(res => {
-          if (res.data.status === 'success') {
-            setGovernmentIds(res.data.data);
-          }
-        })
-        .catch(err => console.error("Error fetching government IDs", err))
-        .finally(() => setGovIdLoading(false));
-    }
-  }, [displayUser, activeTab]);
-
-  const handleGovIdUpload = async (e) => {
-    e.preventDefault();
-    if (!govIdForm.id_type || !govIdForm.id_number || !govIdForm.file) {
-      addNotification({ type: 'warning', message: 'Please fill all fields and select a picture.' });
-      return;
-    }
-    setGovIdUploading(true);
-    const formData = new FormData();
-    formData.append('user_id', user.id);
-    formData.append('id_type', govIdForm.id_type);
-    formData.append('id_number', govIdForm.id_number);
-    formData.append('file', govIdForm.file);
-
-    try {
-      const res = await axios.post(`${API_BASE}/government_ids.php`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      if (res.data.status === 'success') {
-        addNotification({ type: 'success', message: 'Government ID uploaded successfully!' });
-        setGovIdForm({ id_type: '', id_number: '', file: null });
-        // Refresh list
-        const fetchRes = await axios.get(`${API_BASE}/government_ids.php?user_id=${displayUser.id}`);
-        if (fetchRes.data.status === 'success') {
-          setGovernmentIds(fetchRes.data.data);
-        }
-      } else {
-        addNotification({ type: 'error', message: res.data.message });
-      }
-    } catch (err) {
-      addNotification({ type: 'error', message: 'Failed to upload Government ID.' });
-    }
-    setGovIdUploading(false);
-  };
-  
-  const handleDeleteGovId = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this Government ID?")) return;
-    try {
-      const res = await axios.delete(`${API_BASE}/government_ids.php?id=${id}`);
-      if (res.data.status === 'success') {
-        addNotification({ type: 'success', message: 'Government ID deleted.' });
-        setGovernmentIds(prev => prev.filter(gid => gid.id !== id));
-      } else {
-        addNotification({ type: 'error', message: res.data.message });
-      }
-    } catch (err) {
-      addNotification({ type: 'error', message: 'Failed to delete ID.' });
-    }
   };
 
   const memberSince = new Date(displayUser.created_at);
@@ -539,7 +491,7 @@ const ProfilePage = () => {
                       <div style={{ position: 'relative', marginTop: 'auto', height: '120px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
                         <div style={{
                           position: 'absolute', top: '-10px', left: '-10px', right: '-10px', bottom: '-10px',
-                          backgroundImage: `url(${idRec.file_path.startsWith('img/') ? `/${idRec.file_path}` : `${API_BASE.replace('/api', '') === '' ? '/backend' : API_BASE.replace('/api', '')}/${idRec.file_path}`})`,
+                          backgroundImage: idRec.file_exists ? `url(${API_BASE}/government_ids.php?action=file&id=${idRec.id})` : 'none',
                           backgroundSize: 'cover',
                           backgroundPosition: 'center',
                           filter: 'blur(5px)',
@@ -547,7 +499,7 @@ const ProfilePage = () => {
                           zIndex: 0
                         }}></div>
                         <a 
-                          href={idRec.file_path.startsWith('img/') ? `/${idRec.file_path}` : `${API_BASE.replace('/api', '') === '' ? '/backend' : API_BASE.replace('/api', '')}/${idRec.file_path}`} 
+                          href={`${API_BASE}/government_ids.php?action=file&id=${idRec.id}`} 
                           target="_blank" 
                           rel="noopener noreferrer"
                           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}
@@ -660,10 +612,22 @@ const ProfilePage = () => {
                       </div>
                     </div>
                     <div className="modal-field" style={{ gridColumn: '1 / -1' }}>
-                      <label>New Password <span className="field-hint">(leave blank to keep current)</span></label>
+                      <label>Current Password <span className="field-hint">(required only when changing password)</span></label>
                       <input 
                         type="password" 
                         className="input-field" 
+                        autoComplete="current-password"
+                        value={formData.current_password} 
+                        onChange={e => setFormData({...formData, current_password: e.target.value})} 
+                      />
+                    </div>
+                    <div className="modal-field" style={{ gridColumn: '1 / -1' }}>
+                      <label>New Password <span className="field-hint">(leave blank to keep current, min. 10 characters)</span></label>
+                      <input 
+                        type="password" 
+                        className="input-field" 
+                        autoComplete="new-password"
+                        minLength={10}
                         value={formData.password} 
                         onChange={e => setFormData({...formData, password: e.target.value})} 
                       />

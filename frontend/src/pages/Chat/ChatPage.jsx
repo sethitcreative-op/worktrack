@@ -195,7 +195,9 @@ const ChatPage = () => {
   useEffect(() => {
     if (user?.id) {
       fetchConversationMeta();
-      const interval = setInterval(fetchConversationMeta, 5000);
+      const interval = setInterval(() => {
+        if (!document.hidden) fetchConversationMeta();
+      }, 5000);
       return () => clearInterval(interval);
     }
   }, [user?.id, fetchConversationMeta]);
@@ -238,7 +240,9 @@ const ChatPage = () => {
   useEffect(() => {
     if (selectedEmployee?.id) {
       fetchMessages();
-      const interval = setInterval(fetchMessages, 5000);
+      const interval = setInterval(() => {
+        if (!document.hidden) fetchMessages();
+      }, 5000);
       return () => clearInterval(interval);
     }
     setMessages([]);
@@ -290,9 +294,14 @@ const ChatPage = () => {
           prev.map((m) => (m.id === optimisticId ? response.data.data : m))
         );
         fetchConversationMeta();
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+        setMessage(trimmed);
       }
     } catch (error) {
       console.error('Error sending message:', error);
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+      setMessage(trimmed);
     }
   };
 

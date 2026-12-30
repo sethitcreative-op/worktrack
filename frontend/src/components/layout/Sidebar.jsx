@@ -1,14 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
+import axios from 'axios';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { ChevronDown, ClipboardCheck, FileText, LogOut } from 'lucide-react';
 import { useNotification } from '../../context/NotificationContext';
 import './Sidebar.css';
 import API_BASE from '../../config/api';
+import { logoutFromServer, getCurrentUser } from '../../utils/auth';
 
 const Sidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [user, setUser] = useState(JSON.parse(localStorage.getItem('user')));
+  const [user, setUser] = useState(() => getCurrentUser());
   const [sidebarAvatarError, setSidebarAvatarError] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const isAdmin = user?.role === 'admin';
@@ -16,7 +18,7 @@ const Sidebar = () => {
 
   useEffect(() => {
     const handleUserUpdate = () => {
-      setUser(JSON.parse(localStorage.getItem('user')));
+      setUser(getCurrentUser());
       setSidebarAvatarError(false);
     };
     window.addEventListener('userUpdated', handleUserUpdate);
@@ -32,8 +34,8 @@ const Sidebar = () => {
     if (isAdmin) {
       const fetchCalendarData = async () => {
         try {
-          const res = await fetch(`${API_BASE}/calendar.php?role=admin&user_id=${user.id}`);
-          const data = await res.json();
+          const res = await axios.get(`${API_BASE}/calendar.php?role=admin&user_id=${user.id}`);
+          const data = res.data;
           if (data.status === 'success') {
             const events = data.data;
 
@@ -68,7 +70,9 @@ const Sidebar = () => {
       };
 
       fetchCalendarData();
-      const interval = setInterval(fetchCalendarData, 30000);
+      const interval = setInterval(() => {
+        if (!document.hidden) fetchCalendarData();
+      }, 30000);
       return () => clearInterval(interval);
     }
   }, [isAdmin, user?.id]);
@@ -85,16 +89,14 @@ const Sidebar = () => {
     }
   }, [location.pathname]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setIsLoggingOut(true);
     document.body.classList.add('fade-out-exit');
+    await logoutFromServer();
     setTimeout(() => {
-      localStorage.removeItem('token');
-      localStorage.removeItem('tokenExpiry');
-      localStorage.removeItem('user');
       document.body.classList.remove('fade-out-exit');
       navigate('/login');
-    }, 2000);
+    }, 400);
   };
 
   return (

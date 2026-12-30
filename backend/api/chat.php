@@ -1,53 +1,52 @@
 <?php
+// backend/api/chat.php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once '../config/auth.php';
 
-// Ensure is_edited column exists (safe migration)
+enforceHttpMethod(['POST']);
+
 try {
-    $conn->exec("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_edited TINYINT(1) NOT NULL DEFAULT 0");
-    $conn->exec("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS receiver_id INT NOT NULL DEFAULT 0");
-    $conn->exec("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_read TINYINT(1) NOT NULL DEFAULT 0");
-} catch (Exception $e) { /* columns may already exist */ }
+    $authUser = requireAuth($conn);
+    $uid = (int)$authUser['id'];
+    $data = json_decode((string)file_get_contents('php://input'));
+    $action = (string)($data->action ?? '');
 
-$data = json_decode(file_get_contents("php://input"));
-
-if(isset($data->action)) {
-    if($data->action === 'get_messages') {
-        $user_id = $data->user_id;
-        $chat_partner_id = $data->chat_partner_id;
-        
-        $query = "SELECT * FROM chat_messages 
-                  WHERE (sender_id = :uid AND receiver_id = :pid) 
-                     OR (sender_id = :pid AND receiver_id = :uid)
-                  ORDER BY created_at ASC";
-        $stmt = $conn->prepare($query);
-        $stmt->bindParam(':uid', $user_id);
-        $stmt->bindParam(':pid', $chat_partner_id);
-        $stmt->execute();
-        
-        $messages = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        echo json_encode(["status" => "success", "messages" => $messages]);
-        exit;
-    }
-    
-    if($data->action === 'get_unread_counts') {
-        $user_id = $data->user_id;
-        $query = "SELECT sender_id, COUNT(*) as count FROM chat_messages WHERE receiver_id = :uid AND is_read = 0 GROUP BY sender_id";
-        $stmt = $conn->prepare($query);
-        $stmt->bindParam(':uid', $user_id);
-        $stmt->execute();
-        $counts = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        echo json_encode(["status" => "success", "data" => $counts]);
-        exit;
-    }
-
-    if($data->action === 'get_conversations') {
-        $user_id = intval($data->user_id ?? 0);
-        if (!$user_id) {
-            echo json_encode(["status" => "success", "data" => []]);
-            exit;
+    if ($action === 'get_messages') {
+        $partnerId = (int)($data->chat_partner_id ?? 0);
+        if ($partnerId <= 0) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Chat partner ID is required.'], 400);
         }
-        $query = "
+
+        $stmt = $conn->prepare("
+            SELECT id, employee_id, sender_id, receiver_id, sender_name, sender_role, message, created_at, is_read, is_edited
+            FROM chat_messages
+            WHERE (sender_id = :uid1 AND receiver_id = :pid1)
+               OR (sender_id = :pid2 AND receiver_id = :uid2)
+            ORDER BY created_at ASC, id ASC
+        ");
+        $stmt->execute([
+            ':uid1' => $uid,
+            ':pid1' => $partnerId,
+            ':pid2' => $partnerId,
+            ':uid2' => $uid,
+        ]);
+        wtJsonResponse(['status' => 'success', 'messages' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    if ($action === 'get_unread_counts') {
+        $stmt = $conn->prepare("
+            SELECT sender_id, COUNT(*) AS count
+            FROM chat_messages
+            WHERE receiver_id = :uid AND is_read = 0
+            GROUP BY sender_id
+        ");
+        $stmt->execute([':uid' => $uid]);
+        wtJsonResponse(['status' => 'success', 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    if ($action === 'get_conversations') {
+        $stmt = $conn->prepare("
             SELECT
                 CASE WHEN m.sender_id = :uid1 THEN m.receiver_id ELSE m.sender_id END AS partner_id,
                 m.message AS last_message,
@@ -71,135 +70,121 @@ if(isset($data->action)) {
                 GROUP BY sender_id
             ) u ON u.sender_id = latest.pid
             ORDER BY m.created_at DESC
-        ";
-        $stmt = $conn->prepare($query);
+        ");
         $stmt->execute([
-            ':uid1' => $user_id,
-            ':uid2' => $user_id,
-            ':uid3' => $user_id,
-            ':uid4' => $user_id,
-            ':uid5' => $user_id,
+            ':uid1' => $uid,
+            ':uid2' => $uid,
+            ':uid3' => $uid,
+            ':uid4' => $uid,
+            ':uid5' => $uid,
         ]);
-        $conversations = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        echo json_encode(["status" => "success", "data" => $conversations]);
-        exit;
+        wtJsonResponse(['status' => 'success', 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
     }
-    
-    if($data->action === 'mark_read') {
-        $user_id = $data->user_id;
-        $chat_partner_id = $data->chat_partner_id;
-        $query = "UPDATE chat_messages SET is_read = 1 WHERE receiver_id = :uid AND sender_id = :pid AND is_read = 0";
-        $stmt = $conn->prepare($query);
-        $stmt->bindParam(':uid', $user_id);
-        $stmt->bindParam(':pid', $chat_partner_id);
-        $stmt->execute();
-        
-        // Clear related global notifications
-        $userQuery = "SELECT full_name, username FROM users WHERE id = :pid";
-        $uStmt = $conn->prepare($userQuery);
-        $uStmt->execute([':pid' => $chat_partner_id]);
+
+    if ($action === 'mark_read') {
+        $partnerId = (int)($data->chat_partner_id ?? 0);
+        if ($partnerId <= 0) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Chat partner ID is required.'], 400);
+        }
+
+        $conn->prepare("UPDATE chat_messages SET is_read = 1 WHERE receiver_id = :uid AND sender_id = :pid AND is_read = 0")
+             ->execute([':uid' => $uid, ':pid' => $partnerId]);
+
+        $uStmt = $conn->prepare("SELECT full_name, username FROM users WHERE id = :pid LIMIT 1");
+        $uStmt->execute([':pid' => $partnerId]);
         $partner = $uStmt->fetch(PDO::FETCH_ASSOC);
-        
+
         if ($partner) {
-            $sender_name = $partner['full_name'] ? $partner['full_name'] : $partner['username'];
-            $notifMsg = "New message from " . $sender_name;
-            $notifUpdate = "UPDATE notifications SET is_read = 1 WHERE user_id = :uid AND message = :msg AND is_read = 0";
-            $nStmt = $conn->prepare($notifUpdate);
-            $nStmt->execute([':uid' => $user_id, ':msg' => $notifMsg]);
+            $senderName = $partner['full_name'] ?: $partner['username'];
+            $notifMsg = 'New message from ' . $senderName;
+            $conn->prepare("UPDATE notifications SET is_read = 1 WHERE user_id = :uid AND message = :msg AND is_read = 0")
+                 ->execute([':uid' => $uid, ':msg' => $notifMsg]);
         }
 
-        echo json_encode(["status" => "success"]);
-        exit;
-    }
-    
-    if($data->action === 'send_message') {
-        $employee_id = $data->employee_id ?? 0;
-        $sender_id = $data->sender_id;
-        $receiver_id = $data->receiver_id;
-        $sender_name = $data->sender_name;
-        $sender_role = $data->sender_role;
-        $message = $data->message;
-        
-        $query = "INSERT INTO chat_messages (employee_id, sender_id, receiver_id, sender_name, sender_role, message) 
-                  VALUES (:employee_id, :sender_id, :receiver_id, :sender_name, :sender_role, :message)";
-        $stmt = $conn->prepare($query);
-        $stmt->bindParam(':employee_id', $employee_id);
-        $stmt->bindParam(':sender_id', $sender_id);
-        $stmt->bindParam(':receiver_id', $receiver_id);
-        $stmt->bindParam(':sender_name', $sender_name);
-        $stmt->bindParam(':sender_role', $sender_role);
-        $stmt->bindParam(':message', $message);
-        
-        if($stmt->execute()) {
-            $newMessageId = $conn->lastInsertId();
-            
-            // Fetch the newly created message to return it
-            $queryFetch = "SELECT * FROM chat_messages WHERE id = :id";
-            $stmtFetch = $conn->prepare($queryFetch);
-            $stmtFetch->bindParam(':id', $newMessageId);
-            $stmtFetch->execute();
-            $newMessage = $stmtFetch->fetch(PDO::FETCH_ASSOC);
-            
-            // --- Notification Logic ---
-            $notifMsg = "New message from " . $sender_name;
-            $checkNotif = "SELECT id FROM notifications WHERE user_id = :uid AND message = :msg AND is_read = 0";
-            $checkStmt = $conn->prepare($checkNotif);
-            $checkStmt->execute([':uid' => $receiver_id, ':msg' => $notifMsg]);
-            
-            if ($checkStmt->rowCount() == 0) {
-                $notifQuery = "INSERT INTO notifications (user_id, type, message) VALUES (:uid, 'info', :msg)";
-                $nStmt = $conn->prepare($notifQuery);
-                $nStmt->execute([':uid' => $receiver_id, ':msg' => $notifMsg]);
-            }
-            // --------------------------
-            
-            echo json_encode(["status" => "success", "message" => "Message sent.", "data" => $newMessage]);
-        } else {
-            echo json_encode(["status" => "error", "message" => "Failed to send message."]);
-        }
-        exit;
+        wtJsonResponse(['status' => 'success']);
     }
 
-    if($data->action === 'edit_message') {
-        $message_id = $data->message_id;
-        $sender_id  = $data->sender_id;
-        $new_text   = trim($data->message);
+    if ($action === 'send_message') {
+        $receiverId = (int)($data->receiver_id ?? 0);
+        $message = trim((string)($data->message ?? ''));
+        $employeeId = ($authUser['role'] === 'admin') ? $receiverId : $uid;
+        $senderName = (string)($authUser['full_name'] ?: $authUser['username']);
+        $senderRole = (string)$authUser['role'];
 
-        if (empty($new_text)) {
-            echo json_encode(["status" => "error", "message" => "Message cannot be empty."]);
-            exit;
+        if ($receiverId <= 0 || $message === '') {
+            wtJsonResponse(['status' => 'error', 'message' => 'Recipient and message text are required.'], 400);
+        }
+        if (strlen($message) > 5000) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Message is too long (max 5000 characters).'], 400);
         }
 
-        // Only allow the original sender to edit
-        $check = $conn->prepare("SELECT id FROM chat_messages WHERE id = :id AND sender_id = :sid");
-        $check->execute([':id' => $message_id, ':sid' => $sender_id]);
-        if ($check->rowCount() === 0) {
-            echo json_encode(["status" => "error", "message" => "Not allowed."]);
-            exit;
+        $stmt = $conn->prepare("
+            INSERT INTO chat_messages (employee_id, sender_id, receiver_id, sender_name, sender_role, message)
+            VALUES (:employee_id, :sender_id, :receiver_id, :sender_name, :sender_role, :message)
+        ");
+        $stmt->execute([
+            ':employee_id' => $employeeId,
+            ':sender_id' => $uid,
+            ':receiver_id' => $receiverId,
+            ':sender_name' => $senderName,
+            ':sender_role' => $senderRole,
+            ':message' => $message,
+        ]);
+        $newMessageId = (int)$conn->lastInsertId();
+
+        $fetchStmt = $conn->prepare("SELECT * FROM chat_messages WHERE id = :id LIMIT 1");
+        $fetchStmt->execute([':id' => $newMessageId]);
+        $newMessage = $fetchStmt->fetch(PDO::FETCH_ASSOC);
+
+        $notifMsg = 'New message from ' . $senderName;
+        $checkStmt = $conn->prepare("SELECT id FROM notifications WHERE user_id = :uid AND message = :msg AND is_read = 0 LIMIT 1");
+        $checkStmt->execute([':uid' => $receiverId, ':msg' => $notifMsg]);
+        if (!$checkStmt->fetch()) {
+            $conn->prepare("INSERT INTO notifications (user_id, type, message) VALUES (:uid, 'info', :msg)")
+                 ->execute([':uid' => $receiverId, ':msg' => $notifMsg]);
         }
 
-        $stmt = $conn->prepare("UPDATE chat_messages SET message = :msg, is_edited = 1 WHERE id = :id");
-        $stmt->execute([':msg' => $new_text, ':id' => $message_id]);
-        echo json_encode(["status" => "success", "message" => "Message updated."]);
-        exit;
+        wtJsonResponse(['status' => 'success', 'message' => 'Message sent.', 'data' => $newMessage], 201);
     }
 
-    if($data->action === 'delete_message') {
-        $message_id = $data->message_id;
-        $sender_id  = $data->sender_id;
-
-        // Only allow the original sender to delete
-        $check = $conn->prepare("SELECT id FROM chat_messages WHERE id = :id AND sender_id = :sid");
-        $check->execute([':id' => $message_id, ':sid' => $sender_id]);
-        if ($check->rowCount() === 0) {
-            echo json_encode(["status" => "error", "message" => "Not allowed."]);
-            exit;
+    if ($action === 'edit_message') {
+        $messageId = (int)($data->message_id ?? 0);
+        $newText = trim((string)($data->message ?? ''));
+        if ($messageId <= 0 || $newText === '') {
+            wtJsonResponse(['status' => 'error', 'message' => 'Message ID and non-empty text are required.'], 400);
+        }
+        if (strlen($newText) > 5000) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Message is too long (max 5000 characters).'], 400);
         }
 
-        $stmt = $conn->prepare("DELETE FROM chat_messages WHERE id = :id");
-        $stmt->execute([':id' => $message_id]);
-        echo json_encode(["status" => "success", "message" => "Message deleted."]);
-        exit;
+        $check = $conn->prepare("SELECT id FROM chat_messages WHERE id = :id AND sender_id = :sid LIMIT 1");
+        $check->execute([':id' => $messageId, ':sid' => $uid]);
+        if (!$check->fetch()) {
+            wtJsonResponse(['status' => 'error', 'message' => 'You can only edit your own messages.'], 403);
+        }
+
+        $conn->prepare("UPDATE chat_messages SET message = :msg, is_edited = 1 WHERE id = :id")
+             ->execute([':msg' => $newText, ':id' => $messageId]);
+        wtJsonResponse(['status' => 'success', 'message' => 'Message updated.']);
     }
+
+    if ($action === 'delete_message') {
+        $messageId = (int)($data->message_id ?? 0);
+        if ($messageId <= 0) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Message ID is required.'], 400);
+        }
+
+        $check = $conn->prepare("SELECT id FROM chat_messages WHERE id = :id AND sender_id = :sid LIMIT 1");
+        $check->execute([':id' => $messageId, ':sid' => $uid]);
+        if (!$check->fetch()) {
+            wtJsonResponse(['status' => 'error', 'message' => 'You can only delete your own messages.'], 403);
+        }
+
+        $conn->prepare("DELETE FROM chat_messages WHERE id = :id")->execute([':id' => $messageId]);
+        wtJsonResponse(['status' => 'success', 'message' => 'Message deleted.']);
+    }
+
+    wtJsonResponse(['status' => 'error', 'message' => 'Invalid chat action.'], 400);
+} catch (Throwable $e) {
+    wtServerError($e, 'Could not process chat request.');
 }
-?>

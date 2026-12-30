@@ -140,7 +140,7 @@ const CalendarPage = () => {
   const [employees, setEmployees] = useState([]);
   const [attendanceRecords, setAttendanceRecords] = useState([]);
 
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } })();
   const isAdmin = user?.role === 'admin';
 
   const location = useLocation();

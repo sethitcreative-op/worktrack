@@ -10,7 +10,7 @@ const LeaveTracker = () => {
   const [loading, setLoading] = useState(false);
   const [year, setYear] = useState(new Date().getFullYear());
 
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } })();
   const { addNotification } = useNotification();
 
   useEffect(() => {

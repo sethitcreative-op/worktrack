@@ -1,388 +1,343 @@
 <?php
+// backend/api/employees.php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once '../config/auth.php';
+require_once '../config/upload.php';
 require_once '../config/logger.php';
 
-if (!function_exists('ensureGlobalSchema')) {
-    function ensureGlobalSchema($conn) {
-        static $done = false;
-        if ($done) return;
-        try {
-            $conn->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS ot_rate DECIMAL(10,2) DEFAULT 0.00");
-        } catch (Throwable $e) {
-            try { $conn->exec("ALTER TABLE users ADD COLUMN ot_rate DECIMAL(10,2) DEFAULT 0.00"); } catch (Throwable $e2) {}
-        }
-        try {
-            $conn->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS weekly_rate DECIMAL(10,2) DEFAULT 0.00");
-        } catch (Throwable $e) {
-            try { $conn->exec("ALTER TABLE users ADD COLUMN weekly_rate DECIMAL(10,2) DEFAULT 0.00"); } catch (Throwable $e2) {}
-        }
-        try {
-            $conn->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_type VARCHAR(20) DEFAULT 'Timed'");
-        } catch (Throwable $e) {
-            try { $conn->exec("ALTER TABLE users ADD COLUMN employee_type VARCHAR(20) DEFAULT 'Timed'"); } catch (Throwable $e2) {}
-        }
-        try {
-            $conn->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS leave_credits INT DEFAULT 0");
-        } catch (Throwable $e) {
-            try { $conn->exec("ALTER TABLE users ADD COLUMN leave_credits INT DEFAULT 0"); } catch (Throwable $e2) {}
-        }
-        try {
-            $conn->exec("ALTER TABLE attendance ADD COLUMN IF NOT EXISTS is_manual TINYINT(1) DEFAULT 0");
-        } catch (Throwable $e) {
-            try { $conn->exec("ALTER TABLE attendance ADD COLUMN is_manual TINYINT(1) DEFAULT 0"); } catch (Throwable $e2) {}
-        }
-        try {
-            $conn->exec("
-                CREATE TABLE IF NOT EXISTS employee_overtime (
-                    id INT(11) NOT NULL AUTO_INCREMENT,
-                    user_id INT(11) NOT NULL,
-                    period_type ENUM('day', 'week', 'month') NOT NULL,
-                    period_value VARCHAR(50) NOT NULL,
-                    ot_amount DECIMAL(10,2) DEFAULT 0.00,
-                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    PRIMARY KEY (id),
-                    UNIQUE KEY uq_user_period (user_id, period_type, period_value)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-            ");
-        } catch (Throwable $e) {}
-        $done = true;
-    }
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$action = $_GET['action'] ?? '';
+
+function wtProfileUploadDir(): string {
+    return dirname(__DIR__, 2) . '/img/profiles/';
 }
 
-if (!function_exists('tableHasColumn')) {
-    function tableHasColumn($conn, $table, $column) {
-        try {
-            $stmt = $conn->query("SHOW COLUMNS FROM `{$table}` LIKE '{$column}'");
-            return $stmt && $stmt->rowCount() > 0;
-        } catch (Throwable $e) {
-            return false;
-        }
-    }
-}
-
-if (!function_exists('tableExists')) {
-    function tableExists($conn, $table) {
-        try {
-            $stmt = $conn->query("SHOW TABLES LIKE '{$table}'");
-            return $stmt && $stmt->rowCount() > 0;
-        } catch (Throwable $e) {
-            return false;
-        }
-    }
-}
-
-ensureGlobalSchema($conn);
-
-$method = $_SERVER['REQUEST_METHOD'];
-$action = isset($_GET['action']) ? $_GET['action'] : '';
-
-// Function to handle image upload
-function uploadProfilePicture($file) {
-    $localDir = "../../frontend/public/img/profiles/";
-    $prodDir = "../../img/profiles/";
-    $isLocal = ($_SERVER['HTTP_HOST'] === 'localhost' || strpos($_SERVER['HTTP_HOST'], '127.0.0.1') !== false || strpos($_SERVER['HTTP_HOST'], '192.168.') !== false);
-    $target_dir = $isLocal ? $localDir : $prodDir;
-    if (!file_exists($target_dir)) {
-        mkdir($target_dir, 0777, true);
-    }
-    $file_extension = strtolower(pathinfo($file["name"], PATHINFO_EXTENSION));
-    $check = getimagesize($file["tmp_name"]);
-    if($check !== false) {
-        $new_filename = uniqid() . '.' . $file_extension;
-        $target_file = $target_dir . $new_filename;
-        if (move_uploaded_file($file["tmp_name"], $target_file)) {
-            return "img/profiles/" . $new_filename;
-        }
-    }
-    return null;
-}
-
-// Function to handle government ID upload
-function uploadGovIdFile($file) {
-    $localDir = "../../frontend/public/img/gov_ids/";
-    $prodDir = "../../img/gov_ids/";
-    $isLocal = ($_SERVER['HTTP_HOST'] === 'localhost' || strpos($_SERVER['HTTP_HOST'], '127.0.0.1') !== false || strpos($_SERVER['HTTP_HOST'], '192.168.') !== false);
-    $target_dir = $isLocal ? $localDir : $prodDir;
-    if (!file_exists($target_dir)) {
-        mkdir($target_dir, 0777, true);
-    }
-    $file_extension = strtolower(pathinfo($file["name"], PATHINFO_EXTENSION));
-    $allowedTypes = ['jpg', 'jpeg', 'png', 'gif', 'pdf'];
-    if(in_array($file_extension, $allowedTypes)) {
-        $new_filename = uniqid('govid_') . '_' . time() . '.' . $file_extension;
-        $target_file = $target_dir . $new_filename;
-        if (move_uploaded_file($file["tmp_name"], $target_file)) {
-            return "img/gov_ids/" . $new_filename;
-        }
-    }
-    return null;
+function wtGovIdStorageDir(): string {
+    return wtPrivateStorageDir('gov_ids');
 }
 
 try {
     if ($method === 'GET' && $action === 'list') {
-        try {
-            $query = "SELECT id, username, role, full_name, hourly_rate, weekly_rate, ot_rate, profile_picture, email, phone, address, id_number, sex, created_at, is_active, leave_credits, last_active, employee_type FROM users";
-            $stmt = $conn->prepare($query);
-            $stmt->execute();
+        $authUser = requireAuth($conn);
+        $isAdmin = ($authUser['role'] === 'admin');
+        $includeInactive = $isAdmin && (($_GET['include_inactive'] ?? '1') !== '0');
+
+        $where = $includeInactive ? '' : 'WHERE COALESCE(is_active, 1) = 1';
+
+        if ($isAdmin) {
+            $query = "
+                SELECT id, username, role, full_name, hourly_rate, weekly_rate, ot_rate,
+                       profile_picture, email, phone, address, id_number, sex, created_at,
+                       is_active, leave_credits, last_active, employee_type
+                FROM users
+                {$where}
+                ORDER BY full_name ASC
+            ";
+            $stmt = $conn->query($query);
             $employees = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            echo json_encode(["status" => "success", "data" => $employees]);
-        } catch (Throwable $e) {
-            // Bulletproof fallback: fetch * and normalize columns
-            try {
-                $stmt = $conn->query("SELECT * FROM users");
-                $rawEmployees = $stmt->fetchAll(PDO::FETCH_ASSOC);
-                $employees = array_map(function($emp) {
-                    return [
-                        'id' => $emp['id'] ?? 0,
-                        'username' => $emp['username'] ?? '',
-                        'role' => $emp['role'] ?? 'user',
-                        'full_name' => $emp['full_name'] ?? '',
-                        'hourly_rate' => $emp['hourly_rate'] ?? '0.00',
-                        'weekly_rate' => $emp['weekly_rate'] ?? '0.00',
-                        'ot_rate' => $emp['ot_rate'] ?? '0.00',
-                        'profile_picture' => $emp['profile_picture'] ?? null,
-                        'email' => $emp['email'] ?? '',
-                        'phone' => $emp['phone'] ?? '',
-                        'address' => $emp['address'] ?? '',
-                        'id_number' => $emp['id_number'] ?? '',
-                        'sex' => $emp['sex'] ?? '',
-                        'created_at' => $emp['created_at'] ?? '',
-                        'is_active' => $emp['is_active'] ?? 1,
-                        'leave_credits' => $emp['leave_credits'] ?? 0,
-                        'last_active' => $emp['last_active'] ?? null,
-                        'employee_type' => $emp['employee_type'] ?? 'Timed'
-                    ];
-                }, $rawEmployees);
-                echo json_encode(["status" => "success", "data" => $employees]);
-            } catch (Throwable $e2) {
-                echo json_encode(["status" => "error", "message" => $e2->getMessage(), "data" => []]);
+        } else {
+            // Standard users only see directory fields for coworkers; full personal details only for themselves
+            $query = "
+                SELECT id, username, role, full_name, profile_picture, email, is_active,
+                       last_active, employee_type, hourly_rate, weekly_rate, ot_rate,
+                       phone, address, id_number, sex, leave_credits, created_at
+                FROM users
+                WHERE COALESCE(is_active, 1) = 1
+                ORDER BY full_name ASC
+            ";
+            $stmt = $conn->query($query);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $employees = array_map(static function (array $emp) use ($authUser): array {
+                if ((int)$emp['id'] === (int)$authUser['id']) {
+                    return $emp;
+                }
+                return [
+                    'id' => (int)$emp['id'],
+                    'username' => $emp['username'],
+                    'role' => $emp['role'],
+                    'full_name' => $emp['full_name'],
+                    'profile_picture' => $emp['profile_picture'],
+                    'email' => $emp['email'],
+                    'is_active' => (int)$emp['is_active'],
+                    'last_active' => $emp['last_active'],
+                    'employee_type' => $emp['employee_type'],
+                ];
+            }, $rows);
+        }
+
+        wtJsonResponse(['status' => 'success', 'data' => $employees]);
+    }
+
+    if ($method === 'POST') {
+        $actor = requireAdmin($conn);
+        $rawBody = (string)file_get_contents('php://input');
+        $data = json_decode($rawBody);
+
+        $id = isset($_POST['id']) && $_POST['id'] !== '' ? (int)$_POST['id'] : (isset($data->id) ? (int)$data->id : 0);
+        $methodParam = strtoupper(trim((string)($_POST['_method'] ?? ($data->_method ?? ''))));
+        $isUpdate = ($methodParam === 'PUT') || $id > 0;
+
+        $username = trim((string)($_POST['username'] ?? ($data->username ?? '')));
+        $password = (string)($_POST['password'] ?? ($data->password ?? ''));
+        $roleRaw = strtolower(trim((string)($_POST['role'] ?? ($data->role ?? 'user'))));
+        $role = $roleRaw === 'admin' ? 'admin' : 'user';
+        $full_name = trim((string)($_POST['full_name'] ?? ($data->full_name ?? '')));
+
+        if ($username === '' || $full_name === '') {
+            wtJsonResponse(['status' => 'error', 'message' => 'Username and full name are required.'], 400);
+        }
+
+        if (!$isUpdate) {
+            $pwdErr = wtValidatePassword($password);
+            if ($pwdErr !== null) {
+                wtJsonResponse(['status' => 'error', 'message' => $pwdErr], 400);
+            }
+        } elseif ($password !== '') {
+            $pwdErr = wtValidatePassword($password);
+            if ($pwdErr !== null) {
+                wtJsonResponse(['status' => 'error', 'message' => $pwdErr], 400);
             }
         }
-    } 
-    elseif ($method === 'POST') {
-        $input = file_get_contents("php://input");
-        $data = json_decode($input);
-        
-        $id = $_POST['id'] ?? ($data->id ?? null);
-        $methodParam = $_POST['_method'] ?? ($data->_method ?? '');
-        $isUpdate = (strtoupper(trim($methodParam)) === 'PUT') || !empty($id);
-        
-        $username = $_POST['username'] ?? ($data->username ?? '');
-        $password = $_POST['password'] ?? ($data->password ?? '');
-        $role = $_POST['role'] ?? ($data->role ?? 'user');
-        $full_name = $_POST['full_name'] ?? ($data->full_name ?? '');
-        $hourly_rate = isset($_POST['hourly_rate']) ? floatval($_POST['hourly_rate']) : (isset($data->hourly_rate) ? floatval($data->hourly_rate) : 0);
-        $weekly_rate = isset($_POST['weekly_rate']) ? floatval($_POST['weekly_rate']) : (isset($data->weekly_rate) ? floatval($data->weekly_rate) : 0);
-        $ot_rate = isset($_POST['ot_rate']) ? floatval($_POST['ot_rate']) : (isset($data->ot_rate) ? floatval($data->ot_rate) : 0);
-        
-        $email = $_POST['email'] ?? ($data->email ?? null);
-        $phone = $_POST['phone'] ?? ($data->phone ?? null);
-        $address = $_POST['address'] ?? ($data->address ?? null);
-        $id_number = $_POST['id_number'] ?? ($data->id_number ?? null);
-        $sex = $_POST['sex'] ?? ($data->sex ?? null);
-        $is_active = $_POST['is_active'] ?? ($data->is_active ?? 1);
-        $leave_credits = $_POST['leave_credits'] ?? ($data->leave_credits ?? 0);
-        $employee_type_raw = $_POST['employee_type'] ?? ($data->employee_type ?? 'Timed');
-        $employee_type = strtolower(trim($employee_type_raw)) === 'fixed' ? 'Fixed' : 'Timed';
-        
+
+        $hourly_rate = isset($_POST['hourly_rate']) ? max(0.0, (float)$_POST['hourly_rate']) : (isset($data->hourly_rate) ? max(0.0, (float)$data->hourly_rate) : 0.0);
+        $weekly_rate = isset($_POST['weekly_rate']) ? max(0.0, (float)$_POST['weekly_rate']) : (isset($data->weekly_rate) ? max(0.0, (float)$data->weekly_rate) : 0.0);
+        $ot_rate = isset($_POST['ot_rate']) && $_POST['ot_rate'] !== '' ? max(0.0, (float)$_POST['ot_rate']) : (isset($data->ot_rate) ? max(0.0, (float)$data->ot_rate) : null);
+
+        $email = trim((string)($_POST['email'] ?? ($data->email ?? ''))) ?: null;
+        if ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Invalid email address format.'], 400);
+        }
+        $phone = trim((string)($_POST['phone'] ?? ($data->phone ?? ''))) ?: null;
+        $address = trim((string)($_POST['address'] ?? ($data->address ?? ''))) ?: null;
+        $id_number = trim((string)($_POST['id_number'] ?? ($data->id_number ?? ''))) ?: null;
+        $sexRaw = trim((string)($_POST['sex'] ?? ($data->sex ?? '')));
+        $sex = in_array($sexRaw, ['Male', 'Female', 'Other'], true) ? $sexRaw : null;
+        $is_active = isset($_POST['is_active']) ? ((int)$_POST['is_active'] ? 1 : 0) : (isset($data->is_active) ? ((int)$data->is_active ? 1 : 0) : 1);
+        $leave_credits = isset($_POST['leave_credits']) ? max(0.0, (float)$_POST['leave_credits']) : (isset($data->leave_credits) ? max(0.0, (float)$data->leave_credits) : 0.0);
+        $employee_type_raw = strtolower(trim((string)($_POST['employee_type'] ?? ($data->employee_type ?? 'Timed'))));
+        $employee_type = $employee_type_raw === 'fixed' ? 'Fixed' : 'Timed';
+
+        // Check duplicate username
+        $check_query = $isUpdate
+            ? "SELECT id FROM users WHERE username = :username AND id != :id LIMIT 1"
+            : "SELECT id FROM users WHERE username = :username LIMIT 1";
+        $check_stmt = $conn->prepare($check_query);
+        $checkParams = [':username' => $username];
+        if ($isUpdate) {
+            $checkParams[':id'] = $id;
+        }
+        $check_stmt->execute($checkParams);
+        if ($check_stmt->fetch()) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Username already exists.'], 409);
+        }
+
         $profile_picture = null;
-        if (isset($_FILES['profile_picture']) && $_FILES['profile_picture']['error'] == 0) {
-            $profile_picture = uploadProfilePicture($_FILES['profile_picture']);
+        if (isset($_FILES['profile_picture']) && ($_FILES['profile_picture']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $upload = wtValidateAndStoreUpload(
+                $_FILES['profile_picture'],
+                wtProfileUploadDir(),
+                wtAllowedImageMimes(),
+                5 * 1024 * 1024,
+                'profile_',
+                false,
+                true
+            );
+            if (!$upload['ok']) {
+                wtJsonResponse(['status' => 'error', 'message' => $upload['error']], 400);
+            }
+            $profile_picture = 'img/profiles/' . $upload['filename'];
         }
 
-        // Check for duplicate username
-        $check_query = "SELECT id FROM users WHERE username = :username";
+        $govUpload = null;
+        if (isset($_FILES['gov_id_file']) && ($_FILES['gov_id_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $govUpload = wtValidateAndStoreUpload(
+                $_FILES['gov_id_file'],
+                wtGovIdStorageDir(),
+                wtAllowedGovIdMimes(),
+                5 * 1024 * 1024,
+                'govid_',
+                true,
+                true
+            );
+            if (!$govUpload['ok']) {
+                wtJsonResponse(['status' => 'error', 'message' => $govUpload['error']], 400);
+            }
+        }
+
         if ($isUpdate) {
-            $check_query .= " AND id != :id";
-            $check_stmt = $conn->prepare($check_query);
-            $check_stmt->execute([':username' => $username, ':id' => $id]);
-        } else {
-            $check_stmt = $conn->prepare($check_query);
-            $check_stmt->execute([':username' => $username]);
-        }
+            $existingStmt = $conn->prepare("SELECT id, role, is_active, ot_rate FROM users WHERE id = :id LIMIT 1");
+            $existingStmt->execute([':id' => $id]);
+            $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$existing) {
+                wtJsonResponse(['status' => 'error', 'message' => 'Employee not found.'], 404);
+            }
 
-        if ($check_stmt->rowCount() > 0) {
-            echo json_encode(["status" => "error", "message" => "Username already exists."]);
-            exit;
-        }
+            // Preserve existing ot_rate if not explicitly provided
+            $effectiveOtRate = $ot_rate !== null ? $ot_rate : (float)($existing['ot_rate'] ?? 0);
 
-        $has_ot = tableHasColumn($conn, 'users', 'ot_rate');
-        $has_weekly = tableHasColumn($conn, 'users', 'weekly_rate');
-        $has_type = tableHasColumn($conn, 'users', 'employee_type');
-        $has_leave = tableHasColumn($conn, 'users', 'leave_credits');
-
-        if ($isUpdate) {
             $setClauses = [
-                "username=:username", "role=:role", "full_name=:name", "hourly_rate=:rate",
-                "email=:email", "phone=:phone", "address=:address", "id_number=:id_number",
-                "sex=:sex", "is_active=:is_active"
+                'username = :username',
+                'role = :role',
+                'full_name = :name',
+                'hourly_rate = :rate',
+                'weekly_rate = :weekly_rate',
+                'ot_rate = :ot_rate',
+                'employee_type = :employee_type',
+                'leave_credits = :leave_credits',
+                'email = :email',
+                'phone = :phone',
+                'address = :address',
+                'id_number = :id_number',
+                'sex = :sex',
+                'is_active = :is_active',
             ];
             $params = [
-                ':username' => $username, ':role' => $role, ':name' => $full_name, ':rate' => $hourly_rate,
-                ':email' => $email, ':phone' => $phone, ':address' => $address, ':id_number' => $id_number,
-                ':sex' => $sex, ':is_active' => $is_active, ':id' => $id
+                ':username' => $username,
+                ':role' => $role,
+                ':name' => $full_name,
+                ':rate' => $hourly_rate,
+                ':weekly_rate' => $weekly_rate,
+                ':ot_rate' => $effectiveOtRate,
+                ':employee_type' => $employee_type,
+                ':leave_credits' => $leave_credits,
+                ':email' => $email,
+                ':phone' => $phone,
+                ':address' => $address,
+                ':id_number' => $id_number,
+                ':sex' => $sex,
+                ':is_active' => $is_active,
+                ':id' => $id,
             ];
-            
-            if ($has_weekly) {
-                $setClauses[] = "weekly_rate=:weekly_rate";
-                $params[':weekly_rate'] = $weekly_rate;
+
+            if ($password !== '') {
+                $setClauses[] = 'password_hash = :pass';
+                $params[':pass'] = password_hash($password, PASSWORD_DEFAULT);
             }
-            if ($has_ot) {
-                $setClauses[] = "ot_rate=:ot_rate";
-                $params[':ot_rate'] = $ot_rate;
-            }
-            if ($has_type) {
-                $setClauses[] = "employee_type=:employee_type";
-                $params[':employee_type'] = $employee_type;
-            }
-            if ($has_leave) {
-                $setClauses[] = "leave_credits=:leave_credits";
-                $params[':leave_credits'] = $leave_credits;
-            }
-            if (!empty($password)) {
-                $password_hash = password_hash($password, PASSWORD_BCRYPT);
-                $setClauses[] = "password_hash=:pass";
-                $params[':pass'] = $password_hash;
-            }
-            if ($profile_picture) {
-                $setClauses[] = "profile_picture=:pic";
+            if ($profile_picture !== null) {
+                $setClauses[] = 'profile_picture = :pic';
                 $params[':pic'] = $profile_picture;
             }
 
-            $query = "UPDATE users SET " . implode(", ", $setClauses) . " WHERE id=:id";
-            $stmt = $conn->prepare($query);
+            $conn->beginTransaction();
+            $stmt = $conn->prepare("UPDATE users SET " . implode(', ', $setClauses) . " WHERE id = :id");
             $stmt->execute($params);
-            
-            if (isset($_FILES['gov_id_file']) && $_FILES['gov_id_file']['error'] == 0) {
-                $gov_id_file_path = uploadGovIdFile($_FILES['gov_id_file']);
-                if ($gov_id_file_path) {
-                    try {
-                        $gov_query = "INSERT INTO government_ids (user_id, id_type, id_number, file_path) VALUES (:user_id, :id_type, :id_number, :file_path)";
-                        $gov_stmt = $conn->prepare($gov_query);
-                        $gov_stmt->execute([
-                            ':user_id' => $id,
-                            ':id_type' => 'Primary ID',
-                            ':id_number' => $id_number ?? '',
-                            ':file_path' => $gov_id_file_path
-                        ]);
-                    } catch (Throwable $ge) {}
-                }
-            }
-            
-            logAction($conn, $id, 'UPDATE_EMPLOYEE', "Administrator updated the employee record for {$full_name} (Username: {$username}, Role: {$role}).");
-            echo json_encode(["status" => "success", "message" => "Employee updated successfully", "profile_picture" => $profile_picture]);
-        } else {
-            // Create new employee
-            $password_hash = password_hash($password, PASSWORD_BCRYPT);
-            
-            $cols = ["username", "password_hash", "role", "full_name", "hourly_rate", "profile_picture", "email", "phone", "address", "id_number", "sex", "is_active"];
-            $vals = [":username", ":pass", ":role", ":name", ":rate", ":pic", ":email", ":phone", ":address", ":id_number", ":sex", ":is_active"];
-            $params = [
-                ':username' => $username, ':pass' => $password_hash, ':role' => $role, ':name' => $full_name,
-                ':rate' => $hourly_rate, ':pic' => $profile_picture, ':email' => $email, ':phone' => $phone,
-                ':address' => $address, ':id_number' => $id_number, ':sex' => $sex, ':is_active' => $is_active
-            ];
 
-            if ($has_weekly) {
-                $cols[] = "weekly_rate"; $vals[] = ":weekly_rate"; $params[':weekly_rate'] = $weekly_rate;
+            if ($govUpload !== null) {
+                $gov_stmt = $conn->prepare("
+                    INSERT INTO government_ids (user_id, id_type, id_number, file_path)
+                    VALUES (:user_id, :id_type, :id_number, :file_path)
+                ");
+                $gov_stmt->execute([
+                    ':user_id' => $id,
+                    ':id_type' => 'Primary ID',
+                    ':id_number' => $id_number ?? '',
+                    ':file_path' => 'gov_ids/' . $govUpload['filename'],
+                ]);
             }
-            if ($has_ot) {
-                $cols[] = "ot_rate"; $vals[] = ":ot_rate"; $params[':ot_rate'] = $ot_rate;
-            }
-            if ($has_type) {
-                $cols[] = "employee_type"; $vals[] = ":employee_type"; $params[':employee_type'] = $employee_type;
-            }
-            if ($has_leave) {
-                $cols[] = "leave_credits"; $vals[] = ":leave_credits"; $params[':leave_credits'] = $leave_credits;
+            $conn->commit();
+
+            // Revoke sessions on deactivation or password reset
+            if ($is_active === 0 || $password !== '') {
+                $keepSession = ($id === $actor['id'] && $is_active === 1) ? $actor['_session_id'] : null;
+                wtRevokeAllUserSessions($conn, $id, $keepSession);
             }
 
-            $query = "INSERT INTO users (" . implode(", ", $cols) . ") VALUES (" . implode(", ", $vals) . ")";
-            $stmt = $conn->prepare($query);
-            $stmt->execute($params);
-            $new_id = $conn->lastInsertId();
-            
-            if (isset($_FILES['gov_id_file']) && $_FILES['gov_id_file']['error'] == 0) {
-                $gov_id_file_path = uploadGovIdFile($_FILES['gov_id_file']);
-                if ($gov_id_file_path) {
-                    try {
-                        $gov_query = "INSERT INTO government_ids (user_id, id_type, id_number, file_path) VALUES (:user_id, :id_type, :id_number, :file_path)";
-                        $gov_stmt = $conn->prepare($gov_query);
-                        $gov_stmt->execute([
-                            ':user_id' => $new_id,
-                            ':id_type' => 'Primary ID',
-                            ':id_number' => $id_number ?? '',
-                            ':file_path' => $gov_id_file_path
-                        ]);
-                    } catch (Throwable $ge) {}
-                }
-            }
-            
-            logAction($conn, $new_id, 'CREATE_EMPLOYEE', "Administrator created a new employee record for {$full_name} (Username: {$username}, Role: {$role}).");
-            echo json_encode(["status" => "success", "message" => "Employee created successfully", "profile_picture" => $profile_picture]);
+            $roleNote = ($existing['role'] !== $role) ? " Role changed from {$existing['role']} to {$role}." : '';
+            logAction($conn, $actor['id'], 'UPDATE_EMPLOYEE', "Admin {$actor['full_name']} updated employee {$full_name} (ID: {$id}, Username: {$username}).{$roleNote}");
+            wtJsonResponse([
+                'status' => 'success',
+                'message' => 'Employee updated successfully.',
+                'profile_picture' => $profile_picture,
+            ]);
         }
-    }
-    elseif ($method === 'DELETE') {
-        $id = isset($_GET['id']) ? $_GET['id'] : null;
-        if($id) {
-            $query = "DELETE FROM users WHERE id = :id";
-            $stmt = $conn->prepare($query);
-            $stmt->execute([':id' => $id]);
-            logAction($conn, $id, 'DELETE_EMPLOYEE', "Administrator deleted the employee record with ID {$id}.");
-            echo json_encode(["status" => "success", "message" => "Employee deleted"]);
+
+        // Create new employee
+        $password_hash = password_hash($password, PASSWORD_DEFAULT);
+        $effectiveOtRate = $ot_rate !== null ? $ot_rate : 0.0;
+
+        $conn->beginTransaction();
+        $stmt = $conn->prepare("
+            INSERT INTO users (
+                username, password_hash, role, full_name, hourly_rate, weekly_rate, ot_rate,
+                employee_type, leave_credits, profile_picture, email, phone, address, id_number, sex, is_active
+            ) VALUES (
+                :username, :pass, :role, :name, :rate, :weekly_rate, :ot_rate,
+                :employee_type, :leave_credits, :pic, :email, :phone, :address, :id_number, :sex, :is_active
+            )
+        ");
+        $stmt->execute([
+            ':username' => $username,
+            ':pass' => $password_hash,
+            ':role' => $role,
+            ':name' => $full_name,
+            ':rate' => $hourly_rate,
+            ':weekly_rate' => $weekly_rate,
+            ':ot_rate' => $effectiveOtRate,
+            ':employee_type' => $employee_type,
+            ':leave_credits' => $leave_credits,
+            ':pic' => $profile_picture,
+            ':email' => $email,
+            ':phone' => $phone,
+            ':address' => $address,
+            ':id_number' => $id_number,
+            ':sex' => $sex,
+            ':is_active' => $is_active,
+        ]);
+        $new_id = (int)$conn->lastInsertId();
+
+        if ($govUpload !== null) {
+            $gov_stmt = $conn->prepare("
+                INSERT INTO government_ids (user_id, id_type, id_number, file_path)
+                VALUES (:user_id, :id_type, :id_number, :file_path)
+            ");
+            $gov_stmt->execute([
+                ':user_id' => $new_id,
+                ':id_type' => 'Primary ID',
+                ':id_number' => $id_number ?? '',
+                ':file_path' => 'gov_ids/' . $govUpload['filename'],
+            ]);
         }
+        $conn->commit();
+
+        logAction($conn, $actor['id'], 'CREATE_EMPLOYEE', "Admin {$actor['full_name']} created employee {$full_name} (ID: {$new_id}, Username: {$username}, Role: {$role}).");
+        wtJsonResponse([
+            'status' => 'success',
+            'message' => 'Employee created successfully.',
+            'id' => $new_id,
+            'profile_picture' => $profile_picture,
+        ], 201);
     }
-    elseif ($method === 'PUT') {
-        $input = file_get_contents("php://input");
-        $data = json_decode($input);
-        if($data && isset($data->id)) {
-            $id = $data->id;
-            $username = $data->username;
-            $role = $data->role ?? 'user';
-            $full_name = $data->full_name;
-            $hourly_rate = isset($data->hourly_rate) ? floatval($data->hourly_rate) : 0;
-            $weekly_rate = isset($data->weekly_rate) ? floatval($data->weekly_rate) : 0;
-            $ot_rate = isset($data->ot_rate) ? floatval($data->ot_rate) : 0;
-            $employee_type = (isset($data->employee_type) && strtolower(trim($data->employee_type)) === 'fixed') ? 'Fixed' : 'Timed';
 
-            $has_ot = tableHasColumn($conn, 'users', 'ot_rate');
-            $has_weekly = tableHasColumn($conn, 'users', 'weekly_rate');
-            $has_type = tableHasColumn($conn, 'users', 'employee_type');
-
-            $setClauses = ["username=:username", "role=:role", "full_name=:name", "hourly_rate=:rate"];
-            $params = [':username' => $username, ':role' => $role, ':name' => $full_name, ':rate' => $hourly_rate, ':id' => $id];
-
-            if ($has_weekly) {
-                $setClauses[] = "weekly_rate=:weekly_rate";
-                $params[':weekly_rate'] = $weekly_rate;
-            }
-            if ($has_ot) {
-                $setClauses[] = "ot_rate=:ot_rate";
-                $params[':ot_rate'] = $ot_rate;
-            }
-            if ($has_type) {
-                $setClauses[] = "employee_type=:employee_type";
-                $params[':employee_type'] = $employee_type;
-            }
-            if (!empty($data->password)) {
-                $password_hash = password_hash($data->password, PASSWORD_BCRYPT);
-                $setClauses[] = "password_hash=:pass";
-                $params[':pass'] = $password_hash;
-            }
-
-            $query = "UPDATE users SET " . implode(", ", $setClauses) . " WHERE id=:id";
-            $stmt = $conn->prepare($query);
-            $stmt->execute($params);
-            logAction($conn, $id, 'UPDATE_EMPLOYEE', "Administrator updated the employee record for {$full_name} (Username: {$username}, Role: {$role}).");
-            echo json_encode(["status" => "success", "message" => "Employee updated successfully"]);
+    if ($method === 'DELETE') {
+        $actor = requireAdmin($conn);
+        $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+        if ($id <= 0) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Employee ID is required.'], 400);
         }
+        if ($id === (int)$actor['id']) {
+            wtJsonResponse(['status' => 'error', 'message' => 'You cannot deactivate your own account.'], 400);
+        }
+
+        $targetStmt = $conn->prepare("SELECT id, full_name, username FROM users WHERE id = :id LIMIT 1");
+        $targetStmt->execute([':id' => $id]);
+        $target = $targetStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$target) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Employee not found.'], 404);
+        }
+
+        // Soft-delete to preserve payroll, attendance, leave, and audit history
+        $conn->prepare("UPDATE users SET is_active = 0 WHERE id = :id")->execute([':id' => $id]);
+        wtRevokeAllUserSessions($conn, $id);
+
+        logAction($conn, $actor['id'], 'DEACTIVATE_EMPLOYEE', "Admin {$actor['full_name']} deactivated employee {$target['full_name']} (ID: {$id}, Username: {$target['username']}). Historical records preserved.");
+        wtJsonResponse(['status' => 'success', 'message' => 'Employee deactivated. Historical payroll and attendance records were preserved.']);
     }
-} catch (Throwable $topLevelEx) {
-    http_response_code(200);
-    echo json_encode([
-        "status" => "error",
-        "message" => "Server error: " . $topLevelEx->getMessage()
-    ]);
+
+    enforceHttpMethod(['GET', 'POST', 'DELETE']);
+} catch (Throwable $e) {
+    if (isset($conn) && $conn instanceof PDO && $conn->inTransaction()) {
+        $conn->rollBack();
+    }
+    wtServerError($e, 'Could not process employee request.');
 }
-?>

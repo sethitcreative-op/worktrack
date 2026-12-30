@@ -139,7 +139,7 @@ const MultiSelectDropdown = ({ options, selected, onChange, className = "premium
 const AdminDtrPage = () => {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } })();
   const isAdmin = user?.role === 'admin';
   const [employees, setEmployees] = useState([]);
   const [events, setEvents] = useState([]);
@@ -319,9 +319,17 @@ const AdminDtrPage = () => {
     setEditedGrandTotals(updated);
     try {
       localStorage.setItem('dtr_edited_grand_totals', JSON.stringify(updated));
-    } catch (e) {
-      console.error(e);
+    } catch {
+      // Ignore storage errors
     }
+    axios.post(`${API_BASE}/dtr.php?action=save_grand_total_override`, {
+      action: 'save_grand_total_override',
+      override_key: key,
+      user_id: Number(employeeId),
+      amount: val,
+    }).catch(() => {
+      addNotification({ type: 'warning', message: 'Saved locally, but failed to sync override to server.' });
+    });
     logSystemAction('EDIT_GRAND_TOTAL', `Admin edited Grand Total for ${employeeName} (${periodKey}) to ${val} hrs.`);
     setGrandTotalModal(prev => ({ ...prev, isOpen: false }));
   };
@@ -334,9 +342,17 @@ const AdminDtrPage = () => {
     setEditedGrandTotals(updated);
     try {
       localStorage.setItem('dtr_edited_grand_totals', JSON.stringify(updated));
-    } catch (e) {
-      console.error(e);
+    } catch {
+      // Ignore storage errors
     }
+    axios.post(`${API_BASE}/dtr.php?action=save_grand_total_override`, {
+      action: 'save_grand_total_override',
+      override_key: key,
+      user_id: Number(empId),
+      amount: null,
+    }).catch(() => {
+      // Non-fatal
+    });
     logSystemAction('RESET_GRAND_TOTAL', `Admin reset Grand Total for ${empName} (${periodKey}) to auto-calculated.`);
   };
 
@@ -510,11 +526,34 @@ const AdminDtrPage = () => {
     }
   };
 
+  const fetchGrandTotalOverrides = async () => {
+    try {
+      const res = await axios.get(`${API_BASE}/dtr.php?action=get_grand_total_overrides`);
+      if (res.data?.status === 'success' && Array.isArray(res.data.data)) {
+        const mapped = {};
+        res.data.data.forEach((row) => {
+          if (row.override_key && row.amount !== null && row.amount !== undefined) {
+            mapped[row.override_key] = Number(row.amount);
+          }
+        });
+        setEditedGrandTotals(mapped);
+        try {
+          localStorage.setItem('dtr_edited_grand_totals', JSON.stringify(mapped));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    } catch {
+      // Fall back silently to cached overrides
+    }
+  };
+
   useEffect(() => {
     fetchRecords();
     fetchEvents();
     fetchLeaveRequests();
     fetchOvertime();
+    fetchGrandTotalOverrides();
     if (isAdmin) fetchEmployees();
   }, []);
 
@@ -768,7 +807,7 @@ const AdminDtrPage = () => {
   const handleDeleteRecord = async (recordId) => {
     if (!window.confirm("Are you sure you want to delete this DTR record?")) return;
     try {
-      const res = await axios.get(`${API_BASE}/dtr.php?action=delete_record&record_id=${recordId}&modifier_id=${user.id}`);
+      const res = await axios.delete(`${API_BASE}/dtr.php?action=delete_record&record_id=${recordId}`);
       if (res.data.status === 'success') {
         addNotification({ type: 'success', message: res.data.message });
         // Re-fetch all data sources so the DTR stays in sync with latest state
@@ -2104,6 +2143,7 @@ const AdminDtrPage = () => {
           const y = d.getFullYear();
           const m = String(d.getMonth() + 1).padStart(2, '0');
           const dt = String(d.getDate()).padStart(2, '0');
+          const dateStr = `${y}-${m}-${dt}`;
           const dayName = d.toLocaleDateString('en-US', { weekday: 'long' });
           daysList.push({ dateStr, dayNum: d.getDate(), dayName });
         }

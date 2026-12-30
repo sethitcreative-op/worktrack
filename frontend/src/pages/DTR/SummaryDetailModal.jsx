@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { toCsvRow } from '../../utils/csv';
 import { 
   X, Users, CalendarDays, Calendar as CalendarIcon, 
   Search, Download, Filter, CheckCircle, 
@@ -186,8 +187,8 @@ const SummaryDetailModal = ({
         item.date,
         item.dayName,
         item.employeeId,
-        `"${item.employeeName}"`,
-        `"${item.department}"`,
+        item.employeeName || '',
+        item.department || '',
         item.employeeType,
         item.employeeType === 'Fixed' ? (item.amIn ? `Logged in at ${formatTimeFallback(item.amIn, item.date)}` : '---') : formatTimeFallback(item.amIn, item.date),
         item.employeeType === 'Fixed' ? '---' : formatTimeFallback(item.pmOut || item.amOut, item.date),
@@ -200,10 +201,10 @@ const SummaryDetailModal = ({
         item.date,
         item.dayName,
         item.employeeId,
-        `"${item.employeeName}"`,
-        `"${item.department}"`,
+        item.employeeName || '',
+        item.department || '',
         item.employeeType,
-        `"${item.reason || 'Missed Shift'}"`,
+        item.reason || 'Missed Shift',
         item.status
       ]);
     } else if (activeTab === 'scheduled') {
@@ -212,10 +213,10 @@ const SummaryDetailModal = ({
         item.date,
         item.dayName,
         item.employeeId,
-        `"${item.employeeName}"`,
-        `"${item.department}"`,
+        item.employeeName || '',
+        item.department || '',
         item.employeeType,
-        `"${item.details || item.eventTitle || 'Work Shift'}"`,
+        item.details || item.eventTitle || 'Work Shift',
         item.attendanceStatus || item.status
       ]);
     } else if (activeTab === 'leave') {
@@ -224,24 +225,26 @@ const SummaryDetailModal = ({
         item.date,
         item.dayName,
         item.employeeId,
-        `"${item.employeeName}"`,
-        `"${item.department}"`,
+        item.employeeName || '',
+        item.department || '',
         item.employeeType,
-        `"${item.leaveType}"`,
-        `"${item.startDate} to ${item.endDate}"`,
-        `"${item.reason || ''}"`,
+        item.leaveType || '',
+        `${item.startDate} to ${item.endDate}`,
+        item.reason || '',
         item.status
       ]);
     }
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = [toCsvRow(headers), ...rows.map(toCsvRow)].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', blobUrl);
     link.setAttribute('download', `DTR_${activeTab}_records_${dtrFilterValue || 'export'}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(blobUrl);
   };
 
   if (!isOpen) return null;

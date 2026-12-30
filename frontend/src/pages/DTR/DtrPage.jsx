@@ -149,7 +149,7 @@ const MultiSelectDropdown = ({ options, selected, onChange, className = "premium
 const DtrPage = () => {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } })();
   const isAdmin = false; // Admin functions moved to AdminDtrPage
   const [employees, setEmployees] = useState([]);
   const [events, setEvents] = useState([]);
@@ -546,7 +546,7 @@ const DtrPage = () => {
   const handleDeleteRecord = async (recordId) => {
     if (!window.confirm("Are you sure you want to delete this DTR record?")) return;
     try {
-      const res = await axios.get(`${API_BASE}/dtr.php?action=delete_record&record_id=${recordId}&modifier_id=${user.id}`);
+      const res = await axios.delete(`${API_BASE}/dtr.php?action=delete_record&record_id=${recordId}`);
       if (res.data.status === 'success') {
         addNotification({ type: 'success', message: res.data.message });
         // Re-fetch all data sources so the DTR stays in sync with latest state
@@ -802,7 +802,7 @@ const DtrPage = () => {
 
   const exportPDF = (customStart = startDate, customEnd = endDate, exportType = 'custom', usersToExport = customExportUsers, category = 'Timed') => {
     if (exportType === 'weekly') {
-      exportWeeklySchedulePDF(customStart, customEnd, usersToExport);
+      addNotification({ type: 'info', message: 'Weekly schedule PDF exports are available in Admin DTR.' });
       return;
     }
 

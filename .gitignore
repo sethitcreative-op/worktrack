@@ -1,0 +1,35 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Database dumps & backups
+*.sql
+!backend/migrations/*.sql
+*.bak
+*.backup
+*.log
+
+# Private uploads, government IDs & runtime storage
+backend/storage/*
+!backend/storage/.htaccess
+backend/uploads/announcements/*
+backend/uploads/sent_emails/*
+!backend/uploads/sent_emails/.htaccess
+backend/uploads/gov_ids/
+img/gov_ids/
+img/profiles/*
+frontend/img/gov_ids/
+frontend/public/img/gov_ids/
+
+# Development & scratch artifacts
+scratch/
+test_*.php
+patch_*.js
+=
+node_modules/
+frontend/node_modules/
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp

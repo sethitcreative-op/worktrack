@@ -3,21 +3,18 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Lock, Mail, Eye, EyeOff, PhoneCall } from 'lucide-react';
 import { useNotification } from '../../context/NotificationContext';
+import { setAuthSession } from '../../utils/auth';
 import './Login.css';
 import API_BASE from '../../config/api';
 
 const Login = () => {
-  const getRememberedPassword = () => {
-    try {
-      const stored = localStorage.getItem('rememberedPassword');
-      return stored ? atob(stored) : '';
-    } catch (e) {
-      return '';
-    }
-  };
+  // Never store or read plaintext/base64 passwords in localStorage
+  if (localStorage.getItem('rememberedPassword')) {
+    localStorage.removeItem('rememberedPassword');
+  }
 
   const [email, setEmail] = useState(localStorage.getItem('rememberedEmail') || '');
-  const [password, setPassword] = useState(getRememberedPassword());
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(localStorage.getItem('rememberMe') === 'true');
   const [error, setError] = useState('');
@@ -33,54 +30,48 @@ const Login = () => {
     setIsLoading(true);
 
     try {
-      // Add a slight artificial delay so the user can see the loading state (system preparing)
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      // In a real environment, replace this with actual local IP or URL
       const response = await axios.post(`${API_BASE}/auth.php`, {
         action: 'login',
-        email,
-        password
+        email: email.trim(),
+        password,
       });
 
       if (response.data && response.data.status === 'success') {
-        const expiryTime = new Date().getTime() + (24 * 60 * 60 * 1000); // 24 hours
-        localStorage.setItem('token', response.data.token);
-        localStorage.setItem('tokenExpiry', expiryTime);
-        localStorage.setItem('user', JSON.stringify(response.data.user));
+        setAuthSession({
+          token: response.data.token,
+          csrfToken: response.data.csrf_token,
+          expiresIn: response.data.expires_in,
+          user: response.data.user,
+        });
 
         if (rememberMe) {
-          localStorage.setItem('rememberedEmail', email);
-          localStorage.setItem('rememberedPassword', btoa(password));
+          localStorage.setItem('rememberedEmail', email.trim());
           localStorage.setItem('rememberMe', 'true');
         } else {
           localStorage.removeItem('rememberedEmail');
-          localStorage.removeItem('rememberedPassword');
           localStorage.removeItem('rememberMe');
         }
 
-        const role = response.data.user.role;
-        const name = response.data.user.full_name || 'User';
+        const role = response.data.user?.role;
+        const name = response.data.user?.full_name || 'User';
 
         if (role === 'admin') {
           addNotification({ type: 'success', message: 'Welcome Admin' });
+          navigate('/admin-dtr');
         } else {
           addNotification({ type: 'success', message: `Welcome ${name}` });
-        }
-
-        if (role === 'admin') {
-          navigate('/admin-dtr');
-        } else if (response.data.user.employee_type === 'Fixed') {
-          navigate('/fixed-dtr');
-        } else {
-          navigate('/dtr');
+          if (response.data.user?.employee_type === 'Fixed') {
+            navigate('/fixed-dtr');
+          } else {
+            navigate('/dtr');
+          }
         }
       } else {
         setError(response.data?.message || 'Invalid credentials. Please try again.');
         setIsLoading(false);
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Connection to backend failed. Make sure your local server is running.');
+      setError(err.response?.data?.message || 'Connection to backend failed. Please try again.');
       setIsLoading(false);
     }
   };
@@ -93,7 +84,7 @@ const Login = () => {
             <img src="/img/logo.jpg" alt="WorkTrack Logo" className="loader-logo" />
             <div className="loader-spinner"></div>
           </div>
-          <div className="loader-text">Preparing System...</div>
+          <div className="loader-text">Signing In...</div>
         </div>
       )}
       <div className="login-left-pane">
@@ -143,6 +134,7 @@ const Login = () => {
                   type="text"
                   className="input-field"
                   placeholder="Enter your email or username"
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -155,9 +147,10 @@ const Login = () => {
               <div className="input-wrapper">
                 <Lock size={20} className="input-icon" />
                 <input
-                  type={showPassword ? "text" : "password"}
+                  type={showPassword ? 'text' : 'password'}
                   className="input-field"
                   placeholder="Enter your password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -166,7 +159,7 @@ const Login = () => {
                   type="button"
                   className="password-toggle"
                   onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                 </button>
@@ -183,19 +176,18 @@ const Login = () => {
                     setRememberMe(checked);
                     if (!checked) {
                       localStorage.removeItem('rememberedEmail');
-                      localStorage.removeItem('rememberedPassword');
                       localStorage.removeItem('rememberMe');
                     } else {
                       localStorage.setItem('rememberMe', 'true');
                     }
                   }}
                 />
-                <span>Remember me</span>
+                <span>Remember email</span>
               </label>
               <a
                 href="#"
                 className="forgot-password"
-                onClick={(e) => { e.preventDefault(); setShowForgotMsg(prev => !prev); setError(''); }}
+                onClick={(e) => { e.preventDefault(); setShowForgotMsg((prev) => !prev); setError(''); }}
               >
                 Forgot password?
               </a>

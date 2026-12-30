@@ -3,6 +3,9 @@
 // Shared WorkTrack email service used by mailer.php and announcements.php.
 // Contains no top-level HTTP request handling so it can be safely included anywhere.
 
+require_once __DIR__ . '/../config/env.php';
+require_once __DIR__ . '/../config/upload.php';
+require_once __DIR__ . '/../config/html_sanitizer.php';
 require_once __DIR__ . '/EmailPdfGenerator.php';
 require_once __DIR__ . '/PHPMailer/Exception.php';
 require_once __DIR__ . '/PHPMailer/PHPMailer.php';
@@ -12,39 +15,39 @@ use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception as PHPMailerException;
 
 /**
- * Configure sender accounts. Each entry has: password, SMTP host, port, and encryption.
- * - Domain emails (e.g. @corerxreturns.com, @impactproph.com): use configured SMTP
- * - Gmail / Google Workspace accounts: use smtp.gmail.com with a Google App Password
+ * Configure sender accounts from environment variable SMTP_CREDENTIALS_JSON.
+ * No credentials are stored in source control.
  */
 function getEmailSenderCredentials(): array
 {
-    return [
-        'seth.itcreative@impactproph.com' => [
-            'password' => 'rbao wzbs fdmq txgq',
-            'host'     => 'smtp.gmail.com',  // Google Workspace account
-            'port'     => 465,
-            'secure'   => PHPMailer::ENCRYPTION_SMTPS,
-        ],
-        'aly@corerxreturns.com' => [
-            'password' => 'fmhu kqsh uavs dhdc',
-            'host'     => 'smtp.gmail.com',  // Google Workspace account
-            'port'     => 465,
-            'secure'   => PHPMailer::ENCRYPTION_SMTPS,
-        ],
-        'finance@corerxreturns.com' => [
-            'password' => 'rivr ogkg jdga qibe',
-            'host'     => 'smtp.gmail.com',  // Google Workspace account
-            'port'     => 465,
-            'secure'   => PHPMailer::ENCRYPTION_SMTPS,
-        ],
-        // Gmail accounts — use smtp.gmail.com with a Google App Password (not your normal Gmail password)
-        // 'payroll@gmail.com' => [
-        //     'password' => 'your-16-char-app-password',
-        //     'host'     => 'smtp.gmail.com',
-        //     'port'     => 465,
-        //     'secure'   => PHPMailer::ENCRYPTION_SMTPS,
-        // ],
-    ];
+    $raw = wtEnv('SMTP_CREDENTIALS_JSON', '');
+    if ($raw === null || trim($raw) === '') {
+        return [];
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded)) {
+        error_log('[WT-MAIL] Invalid SMTP_CREDENTIALS_JSON format.');
+        return [];
+    }
+    $out = [];
+    foreach ($decoded as $email => $cfg) {
+        if (!is_string($email) || !filter_var($email, FILTER_VALIDATE_EMAIL) || !is_array($cfg)) {
+            continue;
+        }
+        $pwd = (string)($cfg['password'] ?? '');
+        if ($pwd === '' || str_starts_with($pwd, 'CHANGE_ME')) {
+            continue;
+        }
+        $secureRaw = strtolower((string)($cfg['secure'] ?? 'smtps'));
+        $secure = $secureRaw === 'starttls' ? PHPMailer::ENCRYPTION_STARTTLS : PHPMailer::ENCRYPTION_SMTPS;
+        $out[$email] = [
+            'password' => $pwd,
+            'host'     => (string)($cfg['host'] ?? 'smtp.gmail.com'),
+            'port'     => (int)($cfg['port'] ?? 465),
+            'secure'   => $secure,
+        ];
+    }
+    return $out;
 }
 
 /**
@@ -717,8 +720,7 @@ function sendWorktrackEmail(PDO $conn, array $options): array
         if ($isPlainText) {
             $messageHtml = nl2br(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'));
         } else {
-            $allowedTags = '<br><b><i><u><strong><em><div><p><span><ul><li><ol><a>';
-            $messageHtml = strip_tags($message, $allowedTags);
+            $messageHtml = wtSanitizeHtml($message);
         }
 
         $safeSubjectHtml = htmlspecialchars($subject, ENT_QUOTES, 'UTF-8');
@@ -803,21 +805,21 @@ function sendWorktrackEmail(PDO $conn, array $options): array
         try {
             $baseSentDir = __DIR__ . '/../uploads/sent_emails';
             $monthDir = $baseSentDir . '/' . $folderPath;
-            if (!file_exists($monthDir)) {
-                mkdir($monthDir, 0777, true);
-            }
+            wtEnsureSafeUploadDir($baseSentDir, true);
+            wtEnsureSafeUploadDir($monthDir, true);
 
-            $fileBase = 'email_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4));
+            $fileBase = 'email_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8));
 
             $attRelPath = null;
             $attSize = 0;
             if ($hasAttachment && $attachmentPath !== '') {
                 $attDir = $monthDir . '/attachments';
-                if (!file_exists($attDir)) {
-                    mkdir($attDir, 0777, true);
-                }
-                $safeAttName = preg_replace('/[^a-zA-Z0-9._-]/', '_', basename($attachmentName));
-                $attRelPath = $folderPath . '/attachments/' . $fileBase . '_' . $safeAttName;
+                wtEnsureSafeUploadDir($attDir, true);
+                $allowedExts = ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp'];
+                $rawExt = strtolower((string)($options['attachment_ext'] ?? pathinfo(basename($attachmentName), PATHINFO_EXTENSION)));
+                if ($rawExt === 'jpeg') $rawExt = 'jpg';
+                $safeExt = in_array($rawExt, $allowedExts, true) ? $rawExt : 'bin';
+                $attRelPath = $folderPath . '/attachments/' . $fileBase . '_att.' . $safeExt;
                 $attDest = $baseSentDir . '/' . $attRelPath;
 
                 $copied = $attachmentIsUploadedTmp
@@ -825,6 +827,7 @@ function sendWorktrackEmail(PDO $conn, array $options): array
                     : @copy($attachmentPath, $attDest);
 
                 if ($copied) {
+                    @chmod($attDest, 0644);
                     $attSize = (int)@filesize($attDest);
                 } else {
                     $attRelPath = null;
@@ -849,36 +852,6 @@ function sendWorktrackEmail(PDO $conn, array $options): array
                 : strlen($pdfBinary);
 
             $plainText = trim(preg_replace('/\s+/', ' ', strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>', '</div>'], "\n", $archiveMessageHtml))));
-
-            $conn->exec("
-                CREATE TABLE IF NOT EXISTS sent_emails (
-                    id INT(11) NOT NULL AUTO_INCREMENT,
-                    sent_by INT(11) NULL,
-                    from_email VARCHAR(255) NOT NULL,
-                    recipient TEXT NOT NULL,
-                    subject VARCHAR(500) NOT NULL,
-                    message_html MEDIUMTEXT NULL,
-                    message_text MEDIUMTEXT NULL,
-                    folder_path VARCHAR(100) NOT NULL,
-                    pdf_file_path VARCHAR(500) NULL,
-                    html_file_path VARCHAR(500) NULL,
-                    eml_file_path VARCHAR(500) NULL,
-                    file_size INT(11) NOT NULL DEFAULT 0,
-                    attachment_name VARCHAR(255) NULL,
-                    attachment_path VARCHAR(500) NULL,
-                    attachment_size INT(11) NOT NULL DEFAULT 0,
-                    status VARCHAR(50) NOT NULL DEFAULT 'sent',
-                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    PRIMARY KEY (id),
-                    KEY idx_sent_emails_folder (folder_path),
-                    KEY idx_sent_emails_created (created_at)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-            ");
-
-            try {
-                $conn->exec("ALTER TABLE sent_emails ADD COLUMN pdf_file_path VARCHAR(500) NULL AFTER folder_path");
-            } catch (Throwable $colEx) {
-            }
 
             $insertStmt = $conn->prepare("
                 INSERT INTO sent_emails (

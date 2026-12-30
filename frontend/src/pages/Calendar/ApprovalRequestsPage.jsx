@@ -8,7 +8,7 @@ import API_BASE from '../../config/api';
 const ApprovalRequestsPage = () => {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } })();
   const { addNotification } = useNotification();
 
   useEffect(() => {

@@ -1,0 +1,1 @@
+var e=/^[=+\-@\t\r]/;function t(t){if(t==null)return`""`;let n=String(t);return e.test(n)&&(n=`'${n}`),`"${n.replace(/"/g,`""`)}"`}function n(e){return e.map(t).join(`,`)}export{n as t};

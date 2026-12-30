@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import axios from 'axios';
 import { FileText, Search, Filter, ChevronDown } from 'lucide-react';
 import './SystemLogsPage.css';
 import API_BASE from '../../config/api';
@@ -60,9 +61,8 @@ const SystemLogsPage = () => {
   const fetchLogs = async () => {
     try {
       setLoading(true);
-      const url = `${API_BASE}/logs.php`;
-      const response = await fetch(url);
-      const data = await response.json();
+      const response = await axios.get(`${API_BASE}/logs.php`);
+      const data = response.data;
 
       if (data.status === 'success') {
         setLogs(data.data);

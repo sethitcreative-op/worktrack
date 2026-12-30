@@ -29,6 +29,7 @@ import { useNotification } from '../../context/NotificationContext';
 import { useTheme } from '../../context/ThemeContext';
 import './Header.css';
 import API_BASE from '../../config/api';
+import { logoutFromServer } from '../../utils/auth';
 
 const ROUTE_META = {
   '/dashboard': { title: 'Operations Dashboard', section: 'Overview', icon: LayoutDashboard },
@@ -115,8 +116,8 @@ const Header = () => {
     const fetchRecentAnnouncements = async () => {
       if (!localStorage.getItem('user')) return;
       try {
-        const res = await fetch(`${API_BASE}/announcements.php?action=recent`);
-        const json = await res.json();
+        const res = await axios.get(`${API_BASE}/announcements.php?action=recent`);
+        const json = res.data;
         if (active && json.status === 'success') {
           setRecentAnnouncements(Array.isArray(json.data) ? json.data : []);
         }
@@ -126,7 +127,9 @@ const Header = () => {
     };
 
     fetchRecentAnnouncements();
-    const interval = setInterval(fetchRecentAnnouncements, 30000);
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchRecentAnnouncements();
+    }, 30000);
     window.addEventListener('announcementsUpdated', fetchRecentAnnouncements);
     return () => {
       active = false;
@@ -368,16 +371,14 @@ const Header = () => {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setIsLoggingOut(true);
     document.body.classList.add('fade-out-exit');
+    await logoutFromServer();
     setTimeout(() => {
-      localStorage.removeItem('token');
-      localStorage.removeItem('tokenExpiry');
-      localStorage.removeItem('user');
       document.body.classList.remove('fade-out-exit');
       navigate('/login');
-    }, 2000);
+    }, 400);
   };
 
   const avatarSrc = !avatarError ? resolveAvatarSrc(userState?.profile_picture) : null;

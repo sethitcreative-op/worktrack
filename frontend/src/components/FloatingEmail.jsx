@@ -48,8 +48,10 @@ const FloatingEmail = () => {
   const recipientGroupRef = useRef(null);
   const recipientDismissedRef = useRef(false);
 
-  const user = JSON.parse(localStorage.getItem('user')) || {};
-  const defaultEmail = user.email || 'admin@gmail.com';
+  const user = (() => {
+    try { return JSON.parse(localStorage.getItem('user')) || {}; } catch { return {}; }
+  })();
+  const defaultEmail = user.email || '';
 
   const [formData, setFormData] = useState({
     from_email: defaultEmail,

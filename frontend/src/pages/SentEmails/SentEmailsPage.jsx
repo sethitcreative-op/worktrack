@@ -58,7 +58,7 @@ const formatDateTime = (dateStr) => {
 };
 
 const SentEmailsPage = () => {
-  const user = JSON.parse(localStorage.getItem('user')) || {};
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')) || {}; } catch { return {}; } })();
   const isAdmin = user?.role === 'admin';
   const { addNotification } = useNotification();
 

@@ -24,6 +24,7 @@ import {
   FileText,
 } from 'lucide-react';
 import API_BASE from '../../config/api';
+import { toCsvRow } from '../../utils/csv';
 import { logSystemAction } from '../../utils/logger';
 import './LeaveManagement.css';
 
@@ -528,9 +529,35 @@ const LeaveManagement = () => {
         const accStatus = row.is_active ? 'Active' : 'Deactivated';
         const roleLabel = row.role === 'admin' ? 'Admin' : 'Employee';
         const remainingLabel = row.overused > 0 ? `0 (+${formatDays(row.overused)} over)` : formatDays(row.remaining);
-        csv += `"${empId}","${row.full_name.replace(/"/g, '""')}","${roleLabel}","${row.employee_type}","${accStatus}","${year}","${formatDays(row.allocated)}","${formatDays(row.usedDays)}","${formatDays(row.pendingDays)}","${remainingLabel}","${row.creditStatus.label}","${(row.breakdownSummary || '').replace(/"/g, '""')}"\n`;
+        csv += toCsvRow([
+          empId,
+          row.full_name || '',
+          roleLabel,
+          row.employee_type || '',
+          accStatus,
+          year,
+          formatDays(row.allocated),
+          formatDays(row.usedDays),
+          formatDays(row.pendingDays),
+          remainingLabel,
+          row.creditStatus?.label || '',
+          row.breakdownSummary || '',
+        ]) + '\n';
       });
-      csv += `"","TOTAL (${creditReportTotals.count} employees)","","","","${year}","${formatDays(creditReportTotals.allocated)}","${formatDays(creditReportTotals.used)}","${formatDays(creditReportTotals.pending)}","${formatDays(creditReportTotals.remaining)}","",""\n`;
+      csv += toCsvRow([
+        '',
+        `TOTAL (${creditReportTotals.count} employees)`,
+        '',
+        '',
+        '',
+        year,
+        formatDays(creditReportTotals.allocated),
+        formatDays(creditReportTotals.used),
+        formatDays(creditReportTotals.pending),
+        formatDays(creditReportTotals.remaining),
+        '',
+        '',
+      ]) + '\n';
     } else {
       csv += 'Employee,Leave Type,Start Date,End Date,Days,Reason,Status,Admin Remarks\n';
       filteredRequests.forEach(req => {
@@ -543,7 +570,16 @@ const LeaveManagement = () => {
         };
         const sDate = formatCsvDate(req.start_date);
         const eDate = formatCsvDate(req.end_date);
-        csv += `"${req.user_name}","${req.leave_type}","${sDate}","${eDate}","${req.total_days}","${req.reason.replace(/"/g, '""')}","${req.status}","${req.admin_remarks || ''}"\n`;
+        csv += toCsvRow([
+          req.user_name || '',
+          req.leave_type || '',
+          sDate,
+          eDate,
+          req.total_days ?? '',
+          req.reason || '',
+          req.status || '',
+          req.admin_remarks || '',
+        ]) + '\n';
       });
     }
 

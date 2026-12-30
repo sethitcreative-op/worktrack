@@ -1,5 +1,7 @@
 import React, { createContext, useState, useContext, useCallback, useEffect, useRef } from 'react';
+import axios from 'axios';
 import API_BASE from '../config/api';
+import { getCurrentUser } from '../utils/auth';
 
 const NotificationContext = createContext();
 
@@ -70,20 +72,16 @@ export const NotificationProvider = ({ children }) => {
       removeToast(localId);
     }, TOAST_DURATION_MS);
 
-    // Persist to backend and update bell dropdown
+    // Persist to backend for admins and update bell dropdown
     try {
-      const user = JSON.parse(localStorage.getItem('user'));
-      if (user) {
-        const res = await fetch(`${API_BASE}/notifications.php`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            user_id: user.id,
-            type: notifObj.type || 'info',
-            message: notifObj.message
-          })
+      const user = getCurrentUser();
+      if (user && user.role === 'admin') {
+        const res = await axios.post(`${API_BASE}/notifications.php`, {
+          user_id: user.id,
+          type: notifObj.type || 'info',
+          message: notifObj.message
         });
-        const data = await res.json();
+        const data = res.data;
         
         if (data.status === 'success' && data.id) {
           // Add to seen so the poller doesn't toast it again
@@ -111,18 +109,11 @@ export const NotificationProvider = ({ children }) => {
   }, [removeToast]);
 
   const markAllAsRead = useCallback(async () => {
-    const user = JSON.parse(localStorage.getItem('user'));
+    const user = getCurrentUser();
     if (!user) return;
 
     try {
-      await fetch(`${API_BASE}/notifications.php`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ user_id: user.id })
-      });
-      
+      await axios.put(`${API_BASE}/notifications.php`, { user_id: user.id });
       setNotifications(prev => prev.map(n => ({ ...n, is_read: 1 })));
       setUnreadCount(0);
     } catch (error) {
@@ -132,13 +123,13 @@ export const NotificationProvider = ({ children }) => {
 
   const fetchNotifications = useCallback(async () => {
     if (isFetching.current) return;
-    const user = JSON.parse(localStorage.getItem('user'));
+    const user = getCurrentUser();
     if (!user) return;
 
     isFetching.current = true;
     try {
-      const res = await fetch(`${API_BASE}/notifications.php?user_id=${user.id}`);
-      const data = await res.json();
+      const res = await axios.get(`${API_BASE}/notifications.php?user_id=${user.id}`);
+      const data = res.data;
       
       if (data.status === 'success') {
         const newNotifs = data.data;
@@ -186,7 +177,9 @@ export const NotificationProvider = ({ children }) => {
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 10000);
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchNotifications();
+    }, 10000);
     
     // Custom event to stop interval on logout or trigger refresh
     const handleAuthChange = () => {

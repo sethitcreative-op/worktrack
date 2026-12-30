@@ -1,238 +1,199 @@
 <?php
+// backend/api/holidays.php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once '../config/auth.php';
 require_once '../config/logger.php';
 
-$data = json_decode(file_get_contents("php://input"));
-$method = $_SERVER['REQUEST_METHOD'];
+enforceHttpMethod(['GET', 'POST', 'PUT', 'DELETE']);
+$data = json_decode((string)file_get_contents('php://input'));
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
-/**
- * Compute the observed date for a holiday.
- * If it falls on Saturday, observed on Friday.
- * If it falls on Sunday, observed on Monday.
- */
-function getObservedDate(DateTime $date) {
-    $dow = (int) $date->format('w'); // 0=Sun, 6=Sat
+function getObservedDate(DateTime $date): array {
+    $dow = (int)$date->format('w');
     $observed = clone $date;
     $isObserved = false;
-    if ($dow === 6) { // Saturday -> Friday
+    if ($dow === 6) {
         $observed->modify('-1 day');
         $isObserved = true;
-    } elseif ($dow === 0) { // Sunday -> Monday
+    } elseif ($dow === 0) {
         $observed->modify('+1 day');
         $isObserved = true;
     }
     return ['date' => $observed, 'is_observed' => $isObserved];
 }
 
-/**
- * Generate all 11 US Federal Holidays for a given year.
- */
-function generateUSHolidays($year) {
+function generateUSHolidays(int $year): array {
     $holidays = [];
 
-    // 1. New Year's Day - January 1
-    $d = new DateTime("$year-01-01");
+    $d = new DateTime("{$year}-01-01");
     $obs = getObservedDate($d);
     $holidays[] = ['name' => "New Year's Day", 'date' => $obs['date']->format('Y-m-d'), 'is_observed' => $obs['is_observed']];
 
-    // 2. Martin Luther King Jr. Day - 3rd Monday of January
-    $d = new DateTime("third monday of january $year");
+    $d = new DateTime("third monday of january {$year}");
     $holidays[] = ['name' => 'Martin Luther King Jr. Day', 'date' => $d->format('Y-m-d'), 'is_observed' => false];
 
-    // 3. Presidents' Day - 3rd Monday of February
-    $d = new DateTime("third monday of february $year");
+    $d = new DateTime("third monday of february {$year}");
     $holidays[] = ['name' => "Presidents' Day", 'date' => $d->format('Y-m-d'), 'is_observed' => false];
 
-    // 4. Memorial Day - Last Monday of May
-    $d = new DateTime("last monday of may $year");
+    $d = new DateTime("last monday of may {$year}");
     $holidays[] = ['name' => 'Memorial Day', 'date' => $d->format('Y-m-d'), 'is_observed' => false];
 
-    // 5. Juneteenth - June 19
-    $d = new DateTime("$year-06-19");
+    $d = new DateTime("{$year}-06-19");
     $obs = getObservedDate($d);
     $holidays[] = ['name' => 'Juneteenth', 'date' => $obs['date']->format('Y-m-d'), 'is_observed' => $obs['is_observed']];
 
-    // 6. Independence Day - July 4
-    $d = new DateTime("$year-07-04");
+    $d = new DateTime("{$year}-07-04");
     $obs = getObservedDate($d);
     $holidays[] = ['name' => 'Independence Day', 'date' => $obs['date']->format('Y-m-d'), 'is_observed' => $obs['is_observed']];
 
-    // 7. Labor Day - 1st Monday of September
-    $d = new DateTime("first monday of september $year");
+    $d = new DateTime("first monday of september {$year}");
     $holidays[] = ['name' => 'Labor Day', 'date' => $d->format('Y-m-d'), 'is_observed' => false];
 
-    // 8. Columbus Day - 2nd Monday of October
-    $d = new DateTime("second monday of october $year");
+    $d = new DateTime("second monday of october {$year}");
     $holidays[] = ['name' => 'Columbus Day', 'date' => $d->format('Y-m-d'), 'is_observed' => false];
 
-    // 9. Veterans Day - November 11
-    $d = new DateTime("$year-11-11");
+    $d = new DateTime("{$year}-11-11");
     $obs = getObservedDate($d);
     $holidays[] = ['name' => 'Veterans Day', 'date' => $obs['date']->format('Y-m-d'), 'is_observed' => $obs['is_observed']];
 
-    // 10. Thanksgiving - 4th Thursday of November
-    $d = new DateTime("fourth thursday of november $year");
+    $d = new DateTime("fourth thursday of november {$year}");
     $holidays[] = ['name' => 'Thanksgiving', 'date' => $d->format('Y-m-d'), 'is_observed' => false];
 
-    // 11. Christmas Day - December 25
-    $d = new DateTime("$year-12-25");
+    $d = new DateTime("{$year}-12-25");
     $obs = getObservedDate($d);
     $holidays[] = ['name' => 'Christmas Day', 'date' => $obs['date']->format('Y-m-d'), 'is_observed' => $obs['is_observed']];
 
     return $holidays;
 }
 
-// =====================================================================
-// GET - Fetch holidays (optional ?year=XXXX filter, or ?check_year=XXXX)
-// =====================================================================
-if ($method === 'GET') {
-    // check_year: returns just a count (used for auto-seed check)
-    if (isset($_GET['check_year'])) {
-        $year = (int) $_GET['check_year'];
-        $stmt = $conn->prepare("SELECT COUNT(*) as cnt FROM holidays WHERE year = :year");
-        $stmt->execute([':year' => $year]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        echo json_encode(["status" => "success", "count" => (int)$row['cnt']]);
-        exit;
+try {
+    if ($method === 'GET') {
+        requireAuth($conn);
+
+        if (isset($_GET['check_year'])) {
+            $year = (int)$_GET['check_year'];
+            $stmt = $conn->prepare("SELECT COUNT(*) FROM holidays WHERE year = :year");
+            $stmt->execute([':year' => $year]);
+            wtJsonResponse(['status' => 'success', 'count' => (int)$stmt->fetchColumn()]);
+        }
+
+        $query = "SELECT id, name, holiday_date, year, is_observed, created_at FROM holidays";
+        $params = [];
+        if (isset($_GET['year']) && $_GET['year'] !== '') {
+            $query .= " WHERE year = :year";
+            $params[':year'] = (int)$_GET['year'];
+        }
+        $query .= " ORDER BY holiday_date ASC";
+
+        $stmt = $conn->prepare($query);
+        $stmt->execute($params);
+        wtJsonResponse(['status' => 'success', 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
     }
 
-    $query = "SELECT * FROM holidays";
-    $params = [];
+    if ($method === 'POST') {
+        $admin = requireAdmin($conn);
+        $action = (string)($data->action ?? '');
 
-    if (isset($_GET['year'])) {
-        $query .= " WHERE year = :year";
-        $params[':year'] = (int) $_GET['year'];
-    }
+        if ($action === 'seed') {
+            $year = (int)($data->year ?? date('Y'));
+            if ($year < 2000 || $year > 2100) {
+                wtJsonResponse(['status' => 'error', 'message' => 'Invalid year.'], 400);
+            }
 
-    $query .= " ORDER BY holiday_date ASC";
+            $holidays = generateUSHolidays($year);
+            $inserted = 0;
+            $updated = 0;
+            $skipped = 0;
 
-    $stmt = $conn->prepare($query);
-    $stmt->execute($params);
-    $holidays = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $checkStmt = $conn->prepare("SELECT id, holiday_date, is_observed FROM holidays WHERE name = :name AND year = :year LIMIT 1");
+            $insStmt = $conn->prepare("INSERT INTO holidays (name, holiday_date, year, is_observed) VALUES (:name, :holiday_date, :year, :is_observed)");
+            $updStmt = $conn->prepare("UPDATE holidays SET holiday_date = :holiday_date, is_observed = :is_observed WHERE id = :id");
 
-    echo json_encode(["status" => "success", "data" => $holidays]);
-}
+            $conn->beginTransaction();
+            foreach ($holidays as $h) {
+                $checkStmt->execute([':name' => $h['name'], ':year' => $year]);
+                $existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
+                $obsFlag = $h['is_observed'] ? 1 : 0;
 
-// =====================================================================
-// POST - Seed holidays for a year OR add a custom holiday
-// =====================================================================
-elseif ($method === 'POST') {
-    $action = $data->action ?? '';
-
-    if ($action === 'seed') {
-        // Auto-seed all US federal holidays for a given year
-        $year = (int) ($data->year ?? date('Y'));
-
-        $holidays = generateUSHolidays($year);
-        $inserted = 0;
-        $skipped = 0;
-
-        $stmt = $conn->prepare(
-            "INSERT INTO holidays (name, holiday_date, year, is_observed) VALUES (:name, :holiday_date, :year, :is_observed)
-             ON DUPLICATE KEY UPDATE holiday_date = VALUES(holiday_date), is_observed = VALUES(is_observed)"
-        );
-
-        foreach ($holidays as $h) {
-            try {
-                $stmt->execute([
-                    ':name' => $h['name'],
-                    ':holiday_date' => $h['date'],
-                    ':year' => $year,
-                    ':is_observed' => $h['is_observed'] ? 1 : 0
-                ]);
-                if ($stmt->rowCount() > 0) {
+                if (!$existing) {
+                    $insStmt->execute([
+                        ':name' => $h['name'],
+                        ':holiday_date' => $h['date'],
+                        ':year' => $year,
+                        ':is_observed' => $obsFlag,
+                    ]);
                     $inserted++;
+                } elseif ($existing['holiday_date'] !== $h['date'] || (int)$existing['is_observed'] !== $obsFlag) {
+                    $updStmt->execute([
+                        ':holiday_date' => $h['date'],
+                        ':is_observed' => $obsFlag,
+                        ':id' => (int)$existing['id'],
+                    ]);
+                    $updated++;
                 } else {
                     $skipped++;
                 }
-            } catch (PDOException $e) {
-                $skipped++;
             }
-        }
+            $conn->commit();
 
-        echo json_encode([
-            "status" => "success",
-            "message" => "Seeded {$inserted} holidays for {$year}. {$skipped} already existed.",
-            "inserted" => $inserted,
-            "skipped" => $skipped
-        ]);
-    } else {
-        // Add a custom holiday
-        $name = $data->name ?? '';
-        $holiday_date = $data->holiday_date ?? '';
-
-        if (!$name || !$holiday_date) {
-            echo json_encode(["status" => "error", "message" => "Name and date are required"]);
-            exit;
-        }
-
-        $year = (int) date('Y', strtotime($holiday_date));
-
-        $stmt = $conn->prepare(
-            "INSERT INTO holidays (name, holiday_date, year, is_observed) VALUES (:name, :holiday_date, :year, 0)"
-        );
-        try {
-            $stmt->execute([
-                ':name' => $name,
-                ':holiday_date' => $holiday_date,
-                ':year' => $year
+            logAction($conn, $admin['id'], 'SEED_HOLIDAYS', "Admin seeded US holidays for {$year} (inserted: {$inserted}, updated: {$updated}, skipped: {$skipped}).");
+            wtJsonResponse([
+                'status' => 'success',
+                'message' => "Seeded {$inserted} new holidays for {$year} ({$updated} updated, {$skipped} unchanged).",
+                'inserted' => $inserted,
+                'updated' => $updated,
+                'skipped' => $skipped,
             ]);
-            echo json_encode(["status" => "success", "message" => "Holiday '{$name}' added successfully"]);
-        } catch (PDOException $e) {
-            echo json_encode(["status" => "error", "message" => "Could not add holiday: " . $e->getMessage()]);
         }
-    }
-}
 
-// =====================================================================
-// PUT - Edit an existing holiday
-// =====================================================================
-elseif ($method === 'PUT') {
-    $id = $data->id ?? 0;
-    $name = $data->name ?? '';
-    $holiday_date = $data->holiday_date ?? '';
+        $name = trim((string)($data->name ?? ''));
+        $holiday_date = trim((string)($data->holiday_date ?? ''));
+        if ($name === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $holiday_date)) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Valid holiday name and date (YYYY-MM-DD) are required.'], 400);
+        }
 
-    if (!$id || !$name || !$holiday_date) {
-        echo json_encode(["status" => "error", "message" => "ID, name, and date are required"]);
-        exit;
-    }
+        $year = (int)substr($holiday_date, 0, 4);
+        $stmt = $conn->prepare("INSERT INTO holidays (name, holiday_date, year, is_observed) VALUES (:name, :holiday_date, :year, 0)");
+        $stmt->execute([':name' => $name, ':holiday_date' => $holiday_date, ':year' => $year]);
 
-    $year = (int) date('Y', strtotime($holiday_date));
-
-    $stmt = $conn->prepare(
-        "UPDATE holidays SET name = :name, holiday_date = :holiday_date, year = :year WHERE id = :id"
-    );
-    try {
-        $stmt->execute([
-            ':name' => $name,
-            ':holiday_date' => $holiday_date,
-            ':year' => $year,
-            ':id' => $id
-        ]);
-        echo json_encode(["status" => "success", "message" => "Holiday updated successfully"]);
-    } catch (PDOException $e) {
-        echo json_encode(["status" => "error", "message" => "Could not update holiday: " . $e->getMessage()]);
-    }
-}
-
-// =====================================================================
-// DELETE - Remove a holiday
-// =====================================================================
-elseif ($method === 'DELETE') {
-    $id = isset($_GET['id']) ? (int) $_GET['id'] : (is_object($data) && isset($data->id) ? (int) $data->id : 0);
-
-    if (!$id) {
-        echo json_encode(["status" => "error", "message" => "Holiday ID is required"]);
-        exit;
+        logAction($conn, $admin['id'], 'CREATE_HOLIDAY', "Admin added holiday '{$name}' on {$holiday_date}.");
+        wtJsonResponse(['status' => 'success', 'message' => "Holiday '{$name}' added successfully."], 201);
     }
 
-    $stmt = $conn->prepare("DELETE FROM holidays WHERE id = :id");
-    try {
+    if ($method === 'PUT') {
+        $admin = requireAdmin($conn);
+        $id = (int)($data->id ?? 0);
+        $name = trim((string)($data->name ?? ''));
+        $holiday_date = trim((string)($data->holiday_date ?? ''));
+        if ($id <= 0 || $name === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $holiday_date)) {
+            wtJsonResponse(['status' => 'error', 'message' => 'ID, name, and valid date (YYYY-MM-DD) are required.'], 400);
+        }
+
+        $year = (int)substr($holiday_date, 0, 4);
+        $stmt = $conn->prepare("UPDATE holidays SET name = :name, holiday_date = :holiday_date, year = :year WHERE id = :id");
+        $stmt->execute([':name' => $name, ':holiday_date' => $holiday_date, ':year' => $year, ':id' => $id]);
+
+        logAction($conn, $admin['id'], 'UPDATE_HOLIDAY', "Admin updated holiday ID {$id} to '{$name}' ({$holiday_date}).");
+        wtJsonResponse(['status' => 'success', 'message' => 'Holiday updated successfully.']);
+    }
+
+    if ($method === 'DELETE') {
+        $admin = requireAdmin($conn);
+        $id = isset($_GET['id']) ? (int)$_GET['id'] : (is_object($data) && isset($data->id) ? (int)$data->id : 0);
+        if ($id <= 0) {
+            wtJsonResponse(['status' => 'error', 'message' => 'Holiday ID is required.'], 400);
+        }
+
+        $stmt = $conn->prepare("DELETE FROM holidays WHERE id = :id");
         $stmt->execute([':id' => $id]);
-        echo json_encode(["status" => "success", "message" => "Holiday deleted successfully"]);
-    } catch (PDOException $e) {
-        echo json_encode(["status" => "error", "message" => "Could not delete holiday: " . $e->getMessage()]);
+
+        logAction($conn, $admin['id'], 'DELETE_HOLIDAY', "Admin deleted holiday ID {$id}.");
+        wtJsonResponse(['status' => 'success', 'message' => 'Holiday deleted successfully.']);
     }
+} catch (Throwable $e) {
+    if (isset($conn) && $conn instanceof PDO && $conn->inTransaction()) {
+        $conn->rollBack();
+    }
+    wtServerError($e, 'Could not process holiday request.');
 }
-?>

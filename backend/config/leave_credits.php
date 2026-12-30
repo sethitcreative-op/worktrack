@@ -261,8 +261,9 @@ if (!function_exists('syncAttendanceForLeave')) {
         }
 
         $isFixed = ($user['employee_type'] ?? 'Timed') === 'Fixed';
+        // Standardize Fixed daily earnings to weekly_rate / 5 so 5 working days equal 1x weekly_rate
         $earnings = $isFixed
-            ? (float)($user['weekly_rate'] ?? 0)
+            ? round(((float)($user['weekly_rate'] ?? 0)) / 5, 2)
             : round(10 * (float)($user['hourly_rate'] ?? 0), 2);
 
         while ($current <= $last) {

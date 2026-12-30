@@ -10,7 +10,7 @@ const RecycleBinPage = () => {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } })();
   const { addNotification } = useNotification();
 
   const fetchRecycleBin = async () => {

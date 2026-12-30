@@ -9,7 +9,7 @@ import API_BASE from '../../config/api';
 const MyRequestsPage = () => {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
-  const user = JSON.parse(localStorage.getItem('user'));
+  const user = (() => { try { return JSON.parse(localStorage.getItem('user')); } catch { return null; } })();
   const { addNotification } = useNotification();
   const navigate = useNavigate();
   const [filterType, setFilterType] = useState('All');
@@ -78,7 +78,7 @@ const MyRequestsPage = () => {
     try {
       const res = await axios.get(`${API_BASE}/calendar.php?role=user&user_id=${user.id}`);
       if (res.data.status === 'success') {
-        const myRequests = res.data.data.filter(evt => evt.user_id === user.id);
+        const myRequests = res.data.data.filter(evt => String(evt.user_id) === String(user.id));
         setRequests(myRequests);
       }
     } catch (err) {

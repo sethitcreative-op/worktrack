@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import './EmployeeManagement.css';
 import API_BASE from '../../config/api';
+import { setCurrentUser } from '../../utils/auth';
+import { toCsvRow } from '../../utils/csv';
 import { useNotification } from '../../context/NotificationContext';
 
 const INITIAL_FORM = {
@@ -305,7 +307,9 @@ const EmployeeManagement = () => {
       data.append('full_name', formData.full_name);
       data.append('hourly_rate', isFixed ? '0' : formData.hourly_rate || '0');
       data.append('weekly_rate', isFixed ? formData.weekly_rate || '0' : '0');
-      data.append('ot_rate', '0');
+      if (formData.ot_rate !== undefined && formData.ot_rate !== '') {
+        data.append('ot_rate', formData.ot_rate);
+      }
       data.append('role', formData.role);
       data.append('email', formData.email || '');
       const fullPhone = formData.phone_number ? `${formData.phone_code} ${formData.phone_number}` : '';
@@ -333,9 +337,11 @@ const EmployeeManagement = () => {
 
         if (editingId) {
           if (String(editingId) === String(user.id)) {
+            const { password: _omitPassword, ...safeFormFields } = formData;
+            void _omitPassword;
             const updatedUser = {
               ...user,
-              ...formData,
+              ...safeFormFields,
               hourly_rate: savedHourlyRate,
               weekly_rate: savedWeeklyRate,
               employee_type: savedType,
@@ -343,7 +349,7 @@ const EmployeeManagement = () => {
             if (res.data.profile_picture) {
               updatedUser.profile_picture = res.data.profile_picture;
             }
-            localStorage.setItem('user', JSON.stringify(updatedUser));
+            setCurrentUser(updatedUser);
             window.dispatchEvent(new Event('userUpdated'));
           }
 
@@ -498,21 +504,21 @@ const EmployeeManagement = () => {
     }
 
     const headers = ['Employee ID', 'Full Name', 'Username', 'Role', 'Type', 'Email', 'Phone', 'Address', 'Rate'];
-    const csvRows = [headers.join(',')];
+    const csvRows = [toCsvRow(headers)];
 
     filteredEmployees.forEach((emp) => {
       const row = [
         `EMP-${String(emp.id).padStart(4, '0')}`,
-        `"${(emp.full_name || '').replace(/"/g, '""')}"`,
-        `"${(emp.username || '').replace(/"/g, '""')}"`,
-        `"${emp.role || 'user'}"`,
-        `"${emp.employee_type || 'Timed'}"`,
-        `"${(emp.email || '').replace(/"/g, '""')}"`,
-        `"${(emp.phone || '').replace(/"/g, '""')}"`,
-        `"${(emp.address || '').replace(/"/g, '""')}"`,
-        `${(emp.employee_type || '').toLowerCase() === 'fixed' ? emp.weekly_rate || 0 : emp.hourly_rate || 0}`,
+        emp.full_name || '',
+        emp.username || '',
+        emp.role || 'user',
+        emp.employee_type || 'Timed',
+        emp.email || '',
+        emp.phone || '',
+        emp.address || '',
+        (emp.employee_type || '').toLowerCase() === 'fixed' ? emp.weekly_rate || 0 : emp.hourly_rate || 0,
       ];
-      csvRows.push(row.join(','));
+      csvRows.push(toCsvRow(row));
     });
 
     const csvContent = csvRows.join('\n');
@@ -1508,9 +1514,7 @@ const EmployeeManagement = () => {
                       ) : (
                         <div className="gov-id-grid">
                           {employeeGovIds.map((idRec) => {
-                            const fileUrl = idRec.file_path.startsWith('img/')
-                              ? `/${idRec.file_path}`
-                              : `${API_BASE.replace('/api', '') === '' ? '/backend' : API_BASE.replace('/api', '')}/${idRec.file_path}`;
+                            const fileUrl = `${API_BASE}/government_ids.php?action=file&id=${idRec.id}`;
                             return (
                               <div key={idRec.id} className="gov-id-card">
                                 <div className="gov-id-card-top">

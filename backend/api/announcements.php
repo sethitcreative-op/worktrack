@@ -2,77 +2,12 @@
 // backend/api/announcements.php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once '../config/auth.php';
+require_once '../config/upload.php';
 require_once '../config/logger.php';
 require_once __DIR__ . '/email_helper.php';
 
-header("Content-Type: application/json; charset=UTF-8");
-
-function ensureAnnouncementsSchema(PDO $conn): void {
-    static $done = false;
-    if ($done) return;
-
-    $conn->exec("
-        CREATE TABLE IF NOT EXISTS announcements (
-            id INT(11) NOT NULL AUTO_INCREMENT,
-            user_id INT(11) NOT NULL,
-            title VARCHAR(255) NOT NULL,
-            description TEXT NOT NULL,
-            image_path VARCHAR(500) NULL,
-            is_pinned TINYINT(1) NOT NULL DEFAULT 0,
-            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY idx_announcements_created (created_at)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-    ");
-
-    $conn->exec("
-        CREATE TABLE IF NOT EXISTS announcement_reactions (
-            id INT(11) NOT NULL AUTO_INCREMENT,
-            announcement_id INT(11) NOT NULL,
-            user_id INT(11) NOT NULL,
-            reaction_type VARCHAR(30) NOT NULL DEFAULT 'like',
-            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            UNIQUE KEY uq_ann_user_reaction (announcement_id, user_id),
-            KEY idx_ann_reactions_ann (announcement_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-    ");
-
-    $conn->exec("
-        CREATE TABLE IF NOT EXISTS announcement_comments (
-            id INT(11) NOT NULL AUTO_INCREMENT,
-            announcement_id INT(11) NOT NULL,
-            user_id INT(11) NOT NULL,
-            comment TEXT NOT NULL,
-            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY idx_ann_comments_ann (announcement_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-    ");
-
-    // Self-healing optional email tracking columns on announcements
-    try {
-        $colsStmt = $conn->query("SHOW COLUMNS FROM announcements");
-        $existingCols = $colsStmt ? $colsStmt->fetchAll(PDO::FETCH_COLUMN) : [];
-        if (!in_array('email_sent_at', $existingCols, true)) {
-            $conn->exec("ALTER TABLE announcements ADD COLUMN email_sent_at DATETIME NULL");
-        }
-        if (!in_array('email_sent_count', $existingCols, true)) {
-            $conn->exec("ALTER TABLE announcements ADD COLUMN email_sent_count INT(11) NOT NULL DEFAULT 0");
-        }
-        if (!in_array('email_sent_scope', $existingCols, true)) {
-            $conn->exec("ALTER TABLE announcements ADD COLUMN email_sent_scope VARCHAR(20) NULL");
-        }
-        if (!in_array('sent_email_id', $existingCols, true)) {
-            $conn->exec("ALTER TABLE announcements ADD COLUMN sent_email_id INT(11) NULL");
-        }
-    } catch (Throwable $colEx) {
-        error_log("Announcement email columns migration warning: " . $colEx->getMessage());
-    }
-
-    $done = true;
-}
+enforceHttpMethod(['GET', 'POST']);
 
 function getAnnouncementUploadDir(): string {
     return __DIR__ . '/../uploads/announcements/';
@@ -120,37 +55,19 @@ function deleteAnnouncementImageFile(?string $imagePath): void {
 }
 
 function uploadAnnouncementImage(array $file): array {
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        return ['ok' => false, 'error' => 'Failed to upload image file.'];
+    $res = wtValidateAndStoreUpload(
+        $file,
+        getAnnouncementUploadDir(),
+        wtAllowedImageMimes(),
+        5 * 1024 * 1024,
+        'ann_',
+        true,
+        true
+    );
+    if (!$res['ok']) {
+        return $res;
     }
-    if (($file['size'] ?? 0) > 5 * 1024 * 1024) {
-        return ['ok' => false, 'error' => 'Image must be 5 MB or smaller.'];
-    }
-
-    $ext = strtolower(pathinfo($file['name'] ?? '', PATHINFO_EXTENSION));
-    $allowedExts = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-    if (!in_array($ext, $allowedExts, true)) {
-        return ['ok' => false, 'error' => 'Only JPG, PNG, GIF, and WEBP images are allowed.'];
-    }
-
-    $imageInfo = @getimagesize($file['tmp_name']);
-    if ($imageInfo === false) {
-        return ['ok' => false, 'error' => 'Uploaded file is not a valid image.'];
-    }
-
-    $targetDir = getAnnouncementUploadDir();
-    if (!is_dir($targetDir)) {
-        @mkdir($targetDir, 0777, true);
-    }
-
-    $filename = 'ann_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-    $destPath = rtrim($targetDir, '/\\') . DIRECTORY_SEPARATOR . $filename;
-
-    if (!move_uploaded_file($file['tmp_name'], $destPath)) {
-        return ['ok' => false, 'error' => 'Could not save uploaded image.'];
-    }
-
-    return ['ok' => true, 'path' => 'uploads/announcements/' . $filename];
+    return ['ok' => true, 'path' => 'uploads/announcements/' . $res['filename']];
 }
 
 function fetchUserRecord(PDO $conn, int $userId): ?array {
@@ -389,7 +306,7 @@ function getAnnouncementReactionsPayload(PDO $conn, int $announcementId, int $vi
 }
 
 try {
-    ensureAnnouncementsSchema($conn);
+    $authUser = requireAuth($conn);
     $method = $_SERVER['REQUEST_METHOD'];
 
     if ($method === 'GET') {
@@ -423,7 +340,8 @@ try {
             $mime = $mimeMap[$ext] ?? 'application/octet-stream';
             header("Content-Type: {$mime}");
             header("Content-Length: " . filesize($resolvedFile));
-            header("Cache-Control: public, max-age=86400");
+            header("Cache-Control: private, max-age=3600");
+            header("X-Content-Type-Options: nosniff");
             readfile($resolvedFile);
             exit;
         }
@@ -444,7 +362,7 @@ try {
             exit;
         }
 
-        $viewerId = isset($_GET['user_id']) ? (int)$_GET['user_id'] : 0;
+        $viewerId = (int)$authUser['id'];
 
         $annStmt = $conn->query("
             SELECT a.*, u.full_name AS author_name, u.profile_picture AS author_picture, u.role AS author_role
@@ -537,7 +455,8 @@ try {
         }
 
         $action = $_POST['action'] ?? $json['action'] ?? 'create';
-        $userId = (int)($_POST['user_id'] ?? $json['user_id'] ?? 0);
+        // Derive actor ID exclusively from verified server session (never trust client user_id)
+        $userId = (int)$authUser['id'];
 
         if ($action === 'create') {
             $admin = requireAdminUser($conn, $userId);
@@ -660,6 +579,17 @@ try {
                 exit;
             }
 
+            // Guard against accidental double-click email blasts within 60 seconds
+            if (!empty($existing['email_sent_at'])) {
+                $elapsed = time() - strtotime((string)$existing['email_sent_at']);
+                if ($elapsed >= 0 && $elapsed < 60) {
+                    wtJsonResponse([
+                        "status" => "error",
+                        "message" => "This announcement was already emailed less than 60 seconds ago. Please wait before sending again.",
+                    ], 429);
+                }
+            }
+
             $imagePath = $existing['image_path'];
             if (isset($_FILES['image']) && ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
                 $upload = uploadAnnouncementImage($_FILES['image']);
@@ -746,6 +676,17 @@ try {
                 exit;
             }
 
+            // Guard against accidental double-click email blasts within 60 seconds
+            if (!empty($existing['email_sent_at'])) {
+                $elapsed = time() - strtotime((string)$existing['email_sent_at']);
+                if ($elapsed >= 0 && $elapsed < 60) {
+                    wtJsonResponse([
+                        "status" => "error",
+                        "message" => "This announcement was already emailed less than 60 seconds ago. Please wait before sending again.",
+                    ], 429);
+                }
+            }
+
             $emailResult = dispatchAnnouncementEmail(
                 $conn,
                 $admin,
@@ -809,10 +750,12 @@ try {
                 exit;
             }
 
-            deleteAnnouncementImageFile($existing['image_path'] ?? null);
+            $conn->beginTransaction();
             $conn->prepare("DELETE FROM announcement_comments WHERE announcement_id = :id")->execute([':id' => $announcementId]);
             $conn->prepare("DELETE FROM announcement_reactions WHERE announcement_id = :id")->execute([':id' => $announcementId]);
             $conn->prepare("DELETE FROM announcements WHERE id = :id")->execute([':id' => $announcementId]);
+            $conn->commit();
+            deleteAnnouncementImageFile($existing['image_path'] ?? null);
 
             logAction($conn, $admin['id'], 'DELETE_ANNOUNCEMENT', "Deleted announcement #{$announcementId}: {$existing['title']}");
             echo json_encode(["status" => "success", "message" => "Announcement deleted."]);
@@ -949,7 +892,9 @@ try {
 
     echo json_encode(["status" => "error", "message" => "Invalid request method."]);
 } catch (Throwable $e) {
-    http_response_code(500);
-    echo json_encode(["status" => "error", "message" => "Server error: " . $e->getMessage()]);
+    if (isset($conn) && $conn instanceof PDO && $conn->inTransaction()) {
+        $conn->rollBack();
+    }
+    wtServerError($e, 'Could not process announcements request.');
 }
 ?>
