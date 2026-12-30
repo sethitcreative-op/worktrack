@@ -2028,10 +2028,290 @@
   width: 196px;
 }
 
+/* Hours Summary (Thu - Wed) Export Card */
+.dtr-export-hs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dtr-export-hs-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.25);
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .dtr-export-hs-badge {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.dtr-export-range-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dtr-export-range-pair .premium-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 0.8rem;
+}
+
+.dtr-export-range-sep {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.dtr-export-hs-mode-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dtr-export-hs-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.dtr-export-hs-mode-btn:hover {
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+.dtr-export-hs-mode-btn.is-active {
+  border-color: #2563eb;
+  background: rgba(59, 130, 246, 0.08);
+  color: var(--text-main);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12);
+}
+
+.dtr-export-hs-mode-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: inherit;
+}
+
+.dtr-export-hs-mode-hint {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+[data-theme="dark"] .dtr-export-hs-mode-btn {
+  background: rgba(15, 23, 42, 0.45);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+[data-theme="dark"] .dtr-export-hs-mode-btn.is-active {
+  border-color: #60a5fa;
+  background: rgba(59, 130, 246, 0.18);
+  color: #f8fafc;
+}
+
+.dtr-export-hs-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+[data-theme="dark"] .dtr-export-hs-preview-wrap {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.dtr-export-hs-empty {
+  text-align: center;
+  padding: 16px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.dtr-export-hs-week-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dtr-export-hs-week-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+[data-theme="dark"] .dtr-export-hs-week-title {
+  color: #93c5fd;
+}
+
+.dtr-export-hs-table-scroll {
+  overflow-x: auto;
+}
+
+.dtr-export-hs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.dtr-export-hs-table th,
+.dtr-export-hs-table td {
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .dtr-export-hs-table th,
+[data-theme="dark"] .dtr-export-hs-table td {
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+.dtr-export-hs-table thead th {
+  background: #f1f5f9;
+  color: #0f172a;
+  font-weight: 700;
+  border-bottom: 2px solid #1e293b;
+}
+
+[data-theme="dark"] .dtr-export-hs-table thead th {
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  border-bottom-color: rgba(148, 163, 184, 0.5);
+}
+
+.dtr-export-hs-table thead th .th-sub {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.dtr-export-hs-table .col-name {
+  text-align: left;
+  min-width: 140px;
+}
+
+.dtr-export-hs-table td.col-tot,
+.dtr-export-hs-table th.col-tot {
+  font-weight: 700;
+  background: #f8fafc;
+}
+
+[data-theme="dark"] .dtr-export-hs-table td.col-tot,
+[data-theme="dark"] .dtr-export-hs-table th.col-tot {
+  background: rgba(30, 41, 59, 0.55);
+}
+
+.dtr-export-hs-table td.is-out {
+  background: #f1f5f9;
+}
+
+[data-theme="dark"] .dtr-export-hs-table td.is-out {
+  background: rgba(15, 23, 42, 0.7);
+}
+
+.dtr-export-hs-table tfoot td {
+  font-weight: 700;
+  background: #f1f5f9;
+  border-top: 2px solid #1e293b;
+}
+
+.dtr-export-hs-table tfoot td.col-tot {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+[data-theme="dark"] .dtr-export-hs-table tfoot td {
+  background: rgba(30, 41, 59, 0.9);
+  border-top-color: rgba(148, 163, 184, 0.5);
+}
+
+[data-theme="dark"] .dtr-export-hs-table tfoot td.col-tot {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.2);
+}
+
+.dtr-export-hs-footer {
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dtr-export-hs-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dtr-export-hs-actions .dtr-export-action-btn {
+  width: auto;
+  min-width: 132px;
+}
+
+.dtr-export-hs-preview-btn,
+.dtr-export-hs-excel-btn {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.dtr-export-hs-excel-btn {
+  border-color: rgba(5, 150, 105, 0.45);
+  color: #047857;
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.dtr-export-hs-excel-btn:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(5, 150, 105, 0.7);
+}
+
+[data-theme="dark"] .dtr-export-hs-excel-btn {
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(16, 185, 129, 0.14);
+}
+
 @media (max-width: 720px) {
 
   .dtr-export-preset-grid,
-  .dtr-export-salary-grid {
+  .dtr-export-salary-grid,
+  .dtr-export-hs-mode-row {
     grid-template-columns: 1fr;
   }
 
@@ -2040,6 +2320,21 @@
   }
 
   .dtr-export-salary-footer .dtr-export-action-btn {
+    width: 100%;
+  }
+
+  .dtr-export-hs-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dtr-export-hs-actions {
+    flex-direction: column;
+  }
+
+  .dtr-export-hs-actions .dtr-export-action-btn,
+  .dtr-export-hs-excel-btn,
+  .dtr-export-hs-preview-btn {
     width: 100%;
   }
 }

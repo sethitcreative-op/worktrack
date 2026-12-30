@@ -3,7 +3,15 @@ import SummaryDetailModal from './SummaryDetailModal';
 import axios from 'axios';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Download, CheckCircle, Clock, Filter, Settings, Calendar as CalendarIcon, ChevronDown, CalendarDays, Users, ListFilter, Edit, Trash2, Plus, X, RotateCcw, Search, DollarSign, TrendingUp } from 'lucide-react';
+import { Download, CheckCircle, Clock, Filter, Settings, Calendar as CalendarIcon, ChevronDown, CalendarDays, Users, ListFilter, Edit, Trash2, Plus, X, RotateCcw, Search, DollarSign, TrendingUp, FileSpreadsheet, Eye, EyeOff } from 'lucide-react';
+import {
+  buildHoursSummaryData,
+  exportHoursSummaryExcel,
+  exportHoursSummaryPDF,
+  formatHourCell,
+  formatTotalCell,
+  getThursdayStartStr,
+} from '../../utils/hoursSummaryExport';
 import { useNotification } from '../../context/NotificationContext';
 import './AdminDtrPage.css';
 import API_BASE from '../../config/api';
@@ -237,6 +245,19 @@ const AdminDtrPage = () => {
     start.setDate(today.getDate() - diff);
     return getLocalDateStr(start);
   });
+
+  // Hours Summary Export (Thu–Wed) State
+  const [hsTypeFilter, setHsTypeFilter] = useState('all'); // 'all' | 'Timed' | 'Fixed'
+  const [hsPeriodType, setHsPeriodType] = useState('week'); // 'week' | 'month' | 'day' | 'range'
+  const [hsWeekStr, setHsWeekStr] = useState(() => getThursdayStartStr(getLocalDateStr()));
+  const [hsMonthStr, setHsMonthStr] = useState(() => getLocalDateStr().slice(0, 7));
+  const [hsDayStr, setHsDayStr] = useState(() => getLocalDateStr());
+  const [hsRangeStart, setHsRangeStart] = useState(() => getThursdayStartStr(getLocalDateStr()));
+  const [hsRangeEnd, setHsRangeEnd] = useState(() => getLocalDateStr());
+  const [hsSelectedUsers, setHsSelectedUsers] = useState(['all']);
+  const [hsRoundingMode, setHsRoundingMode] = useState('round'); // 'round' (default) | 'raw'
+  const [hsShowPreview, setHsShowPreview] = useState(false);
+  const [hsExporting, setHsExporting] = useState(false);
 
   // Dynamic Date Filter State
   const [dtrFilterType, setDtrFilterType] = useState('week'); // 'month', 'week', 'day'
@@ -924,6 +945,57 @@ const AdminDtrPage = () => {
     if (displayUser) return [displayUser];
     return directoryEmployees;
   }, [displayUser, directoryEmployees]);
+
+  // Hours Summary (Thu–Wed) live dataset for the export card inside Attendance & Payroll Reports
+  const hsEmployeeOptions = useMemo(() => {
+    return employees.filter(emp => {
+      if (emp.is_active !== undefined && parseInt(emp.is_active, 10) === 0) return false;
+      if (hsTypeFilter !== 'all' && (emp.employee_type || 'Timed') !== hsTypeFilter) return false;
+      return true;
+    });
+  }, [employees, hsTypeFilter]);
+
+  const hoursSummaryData = useMemo(() => {
+    return buildHoursSummaryData({
+      employees,
+      records,
+      periodType: hsPeriodType,
+      periodValues: {
+        weekStr: hsWeekStr,
+        monthStr: hsMonthStr,
+        dayStr: hsDayStr,
+        rangeStart: hsRangeStart,
+        rangeEnd: hsRangeEnd,
+      },
+      employeeTypeFilter: hsTypeFilter,
+      selectedEmployeeIds: hsSelectedUsers,
+      roundingMode: hsRoundingMode,
+    });
+  }, [employees, records, hsPeriodType, hsWeekStr, hsMonthStr, hsDayStr, hsRangeStart, hsRangeEnd, hsTypeFilter, hsSelectedUsers, hsRoundingMode]);
+
+  const handleHoursSummaryExport = async (format) => {
+    if (!hoursSummaryData.employees.length) {
+      addNotification({ type: 'warning', message: 'No matching employees found for the selected filters.' });
+      return;
+    }
+    setHsExporting(true);
+    try {
+      if (format === 'excel') {
+        await exportHoursSummaryExcel(hoursSummaryData);
+        addNotification({ type: 'success', message: 'Hours Summary Excel exported successfully.' });
+        logSystemAction('DOWNLOAD_FILE', `Admin exported Hours Summary Excel (${hoursSummaryData.period.label}, ${hsTypeFilter}, ${hsRoundingMode}).`);
+      } else {
+        exportHoursSummaryPDF(hoursSummaryData);
+        addNotification({ type: 'success', message: 'Hours Summary PDF exported successfully.' });
+        logSystemAction('EXPORT_PDF', `Admin exported Hours Summary PDF (${hoursSummaryData.period.label}, ${hsTypeFilter}, ${hsRoundingMode}).`);
+      }
+    } catch (err) {
+      console.error('Hours Summary export failed:', err);
+      addNotification({ type: 'error', message: `Failed to export Hours Summary ${format.toUpperCase()}.` });
+    } finally {
+      setHsExporting(false);
+    }
+  };
 
   // Period Summary metrics for the active scope (All Employees or selected employee)
   const periodSummary = useMemo(() => {
@@ -3549,6 +3621,215 @@ const AdminDtrPage = () => {
                     >
                       <Download size={15} /> Export PDF
                     </button>
+                  </div>
+                </div>
+
+                <div className="dtr-export-group-label" style={{ marginTop: '4px' }}>Hours Summary</div>
+
+                {/* Hours Summary (Thu - Wed) Export Card */}
+                <div className="dtr-export-section-box dtr-export-salary-card">
+                  <div className="dtr-export-salary-header dtr-export-hs-header">
+                    <div>
+                      <h4>Working Days Hours Summary (Thu – Wed)</h4>
+                      <p>Total hours per employee across working days with automatic totals at the end.</p>
+                    </div>
+                    <span className="dtr-export-hs-badge">
+                      {hoursSummaryData.employees.length} emp &bull; {formatTotalCell(hoursSummaryData.overallGrandTotal, hsRoundingMode)} hrs
+                    </span>
+                  </div>
+
+                  <div className="dtr-export-salary-grid">
+                    <div className="dtr-export-field">
+                      <label>Employee Type</label>
+                      <select
+                        className="premium-input"
+                        value={hsTypeFilter}
+                        onChange={(e) => {
+                          setHsTypeFilter(e.target.value);
+                          setHsSelectedUsers(['all']);
+                        }}
+                      >
+                        <option value="all">All (Timed &amp; Fixed)</option>
+                        <option value="Timed">Timed</option>
+                        <option value="Fixed">Fixed</option>
+                      </select>
+                    </div>
+
+                    <div className="dtr-export-field">
+                      <label>Period Type</label>
+                      <select
+                        className="premium-input"
+                        value={hsPeriodType}
+                        onChange={(e) => setHsPeriodType(e.target.value)}
+                      >
+                        <option value="week">Weekly (Thu – Wed)</option>
+                        <option value="month">Monthly</option>
+                        <option value="day">Daily</option>
+                        <option value="range">Date Range</option>
+                      </select>
+                    </div>
+
+                    <div className="dtr-export-field">
+                      <label>{hsPeriodType === 'range' ? 'Date Range' : 'Select Period'}</label>
+                      {hsPeriodType === 'week' && (
+                        <CustomWeekPicker
+                          value={hsWeekStr}
+                          onChange={val => setHsWeekStr(val)}
+                        />
+                      )}
+                      {hsPeriodType === 'month' && (
+                        <input
+                          type="month"
+                          className="premium-input"
+                          value={hsMonthStr}
+                          onChange={e => setHsMonthStr(e.target.value)}
+                        />
+                      )}
+                      {hsPeriodType === 'day' && (
+                        <input
+                          type="date"
+                          className="premium-input"
+                          value={hsDayStr}
+                          onChange={e => setHsDayStr(e.target.value)}
+                        />
+                      )}
+                      {hsPeriodType === 'range' && (
+                        <div className="dtr-export-range-pair">
+                          <input
+                            type="date"
+                            className="premium-input"
+                            value={hsRangeStart}
+                            onChange={e => setHsRangeStart(e.target.value)}
+                            aria-label="Start date"
+                          />
+                          <span className="dtr-export-range-sep">to</span>
+                          <input
+                            type="date"
+                            className="premium-input"
+                            value={hsRangeEnd}
+                            min={hsRangeStart}
+                            onChange={e => setHsRangeEnd(e.target.value)}
+                            aria-label="End date"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="dtr-export-field">
+                      <label>Employee</label>
+                      <MultiSelectDropdown
+                        options={hsEmployeeOptions}
+                        selected={hsSelectedUsers}
+                        onChange={setHsSelectedUsers}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Hours Format Toggle: Round Off (default) vs Raw */}
+                  <div className="dtr-export-columns-wrap">
+                    <div className="dtr-export-columns-title">Hours Format</div>
+                    <div className="dtr-export-hs-mode-row">
+                      <button
+                        type="button"
+                        className={`dtr-export-hs-mode-btn ${hsRoundingMode === 'round' ? 'is-active' : ''}`}
+                        onClick={() => setHsRoundingMode('round')}
+                      >
+                        <span className="dtr-export-hs-mode-title">Round Off</span>
+                        <span className="dtr-export-hs-mode-hint">Whole hrs (e.g., 11, 10, 41)</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`dtr-export-hs-mode-btn ${hsRoundingMode === 'raw' ? 'is-active' : ''}`}
+                        onClick={() => setHsRoundingMode('raw')}
+                      >
+                        <span className="dtr-export-hs-mode-title">Raw</span>
+                        <span className="dtr-export-hs-mode-hint">Exact hrs (e.g., 10.75, 8.50)</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Optional Inline Table Preview */}
+                  {hsShowPreview && (
+                    <div className="dtr-export-hs-preview-wrap">
+                      {hoursSummaryData.employees.length === 0 ? (
+                        <div className="dtr-export-hs-empty">No employees match the current filters.</div>
+                      ) : (
+                        hoursSummaryData.weekBlocks.map((wb, wbIdx) => (
+                          <div key={`${wb.weekStart}-${wbIdx}`} className="dtr-export-hs-week-preview">
+                            {hoursSummaryData.isMultiWeek && (
+                              <div className="dtr-export-hs-week-title">Week {wbIdx + 1}: {wb.label}</div>
+                            )}
+                            <div className="dtr-export-hs-table-scroll">
+                              <table className="dtr-export-hs-table">
+                                <thead>
+                                  <tr>
+                                    <th className="col-name">Employee</th>
+                                    {wb.days.map((d) => (
+                                      <th key={d.dateStr}>
+                                        <div>{d.abbr}</div>
+                                        <span className="th-sub">{d.shortLabel}</span>
+                                      </th>
+                                    ))}
+                                    <th className="col-tot">TOT</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {wb.rows.map((empRow) => (
+                                    <tr key={empRow.empId}>
+                                      <td className="col-name">{empRow.fullName}</td>
+                                      {empRow.dayValues.map((dv, idx) => (
+                                        <td key={idx} className={!dv.inRange ? 'is-out' : ''}>
+                                          {dv.inRange ? formatHourCell(dv.value, hsRoundingMode, dv.hasLog) : ''}
+                                        </td>
+                                      ))}
+                                      <td className="col-tot">{formatTotalCell(empRow.total, hsRoundingMode)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                                <tfoot>
+                                  <tr>
+                                    <td className="col-name">TOTAL</td>
+                                    {wb.columnTotals.map((t, idx) => (
+                                      <td key={idx}>{t > 0 ? formatTotalCell(t, hsRoundingMode) : ''}</td>
+                                    ))}
+                                    <td className="col-tot">{formatTotalCell(wb.grandTotal, hsRoundingMode)}</td>
+                                  </tr>
+                                </tfoot>
+                              </table>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  <div className="dtr-export-salary-footer dtr-export-hs-footer">
+                    <button
+                      type="button"
+                      className="btn btn-outline dtr-export-hs-preview-btn"
+                      onClick={() => setHsShowPreview((prev) => !prev)}
+                    >
+                      {hsShowPreview ? <EyeOff size={15} /> : <Eye size={15} />}
+                      {hsShowPreview ? 'Hide Preview' : 'Preview Table'}
+                    </button>
+                    <div className="dtr-export-hs-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline dtr-export-hs-excel-btn"
+                        disabled={hsExporting}
+                        onClick={() => handleHoursSummaryExport('excel')}
+                      >
+                        <FileSpreadsheet size={15} /> Export Excel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary dtr-export-action-btn"
+                        disabled={hsExporting}
+                        onClick={() => handleHoursSummaryExport('pdf')}
+                      >
+                        <Download size={15} /> Export PDF
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
