@@ -344,8 +344,6 @@ export const exportHoursSummaryExcel = async (summaryData) => {
   } = summaryData;
 
   const numFormat = roundingMode === 'round' ? '0' : '0.00';
-  const typeLabel = employeeTypeFilter === 'all' ? 'All Employees (Timed & Fixed)' : `${employeeTypeFilter} Employees`;
-  const modeLabel = roundingMode === 'round' ? 'Round Off (Whole Hours)' : 'Raw (Decimal Hours)';
   const generatedAt = new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
   const workbook = new ExcelJS.Workbook();
@@ -371,13 +369,6 @@ export const exportHoursSummaryExcel = async (summaryData) => {
   titleRow.getCell(1).font = { name: 'Calibri', size: 15, bold: true, color: { argb: 'FF0F172A' } };
   titleRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
   titleRow.height = 26;
-
-  // Subtitle
-  const metaRow = sheet.addRow([`Period: ${period.label}   |   Type: ${typeLabel}   |   Mode: ${modeLabel}`]);
-  sheet.mergeCells(metaRow.number, 1, metaRow.number, totalCols);
-  metaRow.getCell(1).font = { name: 'Calibri', size: 9.5, color: { argb: 'FF475569' } };
-  metaRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-  metaRow.height = 18;
 
   const genRow = sheet.addRow([`Generated: ${generatedAt}`]);
   sheet.mergeCells(genRow.number, 1, genRow.number, totalCols);
@@ -651,8 +642,6 @@ export const exportHoursSummaryPDF = (summaryData) => {
   });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const typeLabel = employeeTypeFilter === 'all' ? 'All Employees (Timed & Fixed)' : `${employeeTypeFilter} Employees`;
-  const modeLabel = roundingMode === 'round' ? 'Round Off (Whole Hours)' : 'Raw (Decimal Hours)';
   const generatedAt = new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
   // Title header
@@ -661,12 +650,7 @@ export const exportHoursSummaryPDF = (summaryData) => {
   doc.setTextColor(15, 23, 42);
   doc.text('HOURS SUMMARY REPORT', pageWidth / 2, 16, { align: 'center' });
 
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Period: ${period.label}   |   ${typeLabel}   |   Mode: ${modeLabel}`, pageWidth / 2, 22, { align: 'center' });
-
-  let currentY = 28;
+  let currentY = 23;
 
   weekBlocks.forEach((wb, wbIdx) => {
     if (isMultiWeek) {
